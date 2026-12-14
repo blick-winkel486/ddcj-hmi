@@ -162,6 +162,12 @@ static QImage captureViaGst(const QString &source, const ai_cfg::CaptureSpec &sp
         //   去掉格式帽，让 v4l2src 用它当前的实际格式，统一交给 videoconvert 转。
         args << QStringLiteral("v4l2src") << QStringLiteral("device=") + device
              << QStringLiteral("io-mode=4")
+             // ★ 2026-12-14：**只抓一帧就 EOS 退出**。
+             //   原来不加这个，filesink 会一直追加帧，下面"文件大小连续两次不变"
+             //   的完成判据永远不成立 → 每次冷抓都拖满 4 秒预算。板上实测：
+             //   首帧 640 ms 就到了，但 t_app 恒为 4000 ms；加 num-buffers=1 后
+             //   整条管线 525~556 ms 自己退出（含 jpegenc 落盘）。
+             << QStringLiteral("num-buffers=1")
              << QStringLiteral("!") << QStringLiteral("videoconvert") << QStringLiteral("!");
     else
         args << QStringLiteral("rtspsrc") << QStringLiteral("location=") + propValue(url)
@@ -238,19 +244,29 @@ static QImage captureViaGst(const QString &source, const ai_cfg::CaptureSpec &sp
     //   也不出帧，原实现会把调用线程按住 8 秒（弹层里就是"每 8 秒才试一次"的观感）。
     //   现在 200ms 一轮、最多 4 秒；超时 kill 收尾并返回空，让上层尽快落到
     //   "无画面"提示，而不是无限等待。
-    qint64 last = -1;
-    int stable = 0;
-    QElapsedTimer et;
-    et.start();
-    while (et.elapsed() < 4000) {
-        p.waitForFinished(200);
-        const qint64 sz = QFileInfo(tmp).size();
-        if (sz > 2048 && sz == last) { if (++stable >= 2) break; }
-        else stable = 0;
-        last = sz;
-        if (p.state() == QProcess::NotRunning) break;
+    if (!device.isEmpty()) {
+        // ★ 2026-12-14：MIPI 单帧管线会自己退出（num-buffers=1 + EOS），
+        //   以"进程结束"为完成信号，确定性最好；2.5 s 兜底后强杀。
+        if (!p.waitForFinished(2500)) {
+            p.kill();
+            p.waitForFinished(800);
+        }
+    } else {
+        // IPC/RTSP 没有 num-buffers 可用，仍按"文件大小稳定"判完成（实测约 2.4 s）
+        qint64 last = -1;
+        int stable = 0;
+        QElapsedTimer et;
+        et.start();
+        while (et.elapsed() < 4000) {
+            p.waitForFinished(200);
+            const qint64 sz = QFileInfo(tmp).size();
+            if (sz > 2048 && sz == last) { if (++stable >= 2) break; }
+            else stable = 0;
+            last = sz;
+            if (p.state() == QProcess::NotRunning) break;
+        }
+        if (p.state() != QProcess::NotRunning) { p.kill(); p.waitForFinished(800); }
     }
-    if (p.state() != QProcess::NotRunning) { p.kill(); p.waitForFinished(800); }
 
     QImage img(tmp);
     QFile::remove(tmp);
