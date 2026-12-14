@@ -8,13 +8,18 @@
 // ============================================================
 
 #include <QObject>
+#include <QHash>
 #include <QImage>
+#include <QMutex>
+#include <QRectF>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
 #include <functional>
 
 #include "helmet_state.h"   // ★ K24：安全帽四态（纯逻辑，可单测）
+#include "ai_cfg.h"          // ★ 2026-12-14：任务表 / 取帧规格
+#include "cabinet_watch.h"   // ★ 2026-12-14：柜内异常粗筛（纯逻辑，可单测）
 
 class QTimer;
 class QThread;
@@ -53,6 +58,52 @@ signals:
               int helmetOk, int helmetNo, qint64 ms, const QVariantList &embedding);
 };
 
+// ------------------------------------------------------------
+// 柜内异常：取帧 + 差分（跑在 ai-infer 线程）
+// ------------------------------------------------------------
+// 为什么单独一个 task 而不是塞进 InferenceTask：两者的源、规格、周期都不同
+//   （人脸/安全帽走 MIPI，柜内走 IPC 且可能冷抓 1080p ROI），而且柜内冷抓
+//   要 1~2 秒，不能占用"人脸那 5 秒一轮"的线程时序。
+// 跨线程只传**基本类型**：自定义结构与 QVariantList 要注册 metatype，
+//   这里刻意只回 float/int/QString，省掉注册与踩坑。
+class CabinetTask : public QObject {
+    Q_OBJECT
+public:
+    explicit CabinetTask(QObject* parent = nullptr);
+
+public slots:
+    // frame 为空且 allowCold=true 时，本线程内冷抓一帧（1080p + ROI），并落盘确认图
+    void process(int channel, const QImage& frame, const QRectF& roi,
+                 const QString& coldSource, int coldW, int coldH, const QRectF& coldRoi,
+                 bool allowCold, qint64 nowMs, const QString& confirmPath);
+    void setBaseline(int channel, const QVector<float>& values, const QString& src);
+    void clearBaseline(int channel);
+    // 当前任务源（配置解析结果）；基线来自另一路源时拒绝比较，提示重标定
+    void setCurrentSource(int channel, const QString& src);
+    // 首次自动标定（DDCJ_CABINET_CALIBRATE=1 才开）：
+    //   柜内没有预览帧、只能冷抓时，也能把"开机第一帧"设成基线。
+    //   现场调试/无人值守部署用；默认关，避免"带着工具的画面被当成基线"。
+    void setAutoCalibrate(bool on);
+    // 人工「抓确认帧」：下一次 process 强制落盘一张（只这一次）
+    void requestConfirm(int channel);
+
+signals:
+    void done(int channel, float ratio, float shift, int maxCells, float maxDiff,
+              int verdict, bool alarmNow, const QString& why,
+              const QString& confirmPath, int confirmW, int confirmH,
+              qint64 costMs, const QString& err);
+
+private:
+    QMutex m_mx;                                   // 只护基线（主线程写、本线程读）
+    QHash<int, QVector<float>> m_base;
+    QHash<int, QString>        m_baseSrc;
+    QHash<int, QString>        m_curSrc;
+    bool                       m_autoCal = false;
+    QHash<int, bool>           m_forceConfirm;
+    QHash<int, cabinet_watch::JudgeState> m_state;  // 仅本线程访问
+    cabinet_watch::JudgeCfg    m_cfg;
+};
+
 class InferenceManager : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool    available  READ available  NOTIFY stateChanged)  // RKNN + 模型都就绪
@@ -83,6 +134,12 @@ class InferenceManager : public QObject {
     Q_PROPERTY(QString helmetStateText READ helmetStateText NOTIFY helmetStateChanged)
     // ★ 调试用（正式产品要删的那块 UI 的数据源）：与本地人脸库 1:N 比对的结果
     Q_PROPERTY(QString compareInfo READ compareInfo NOTIFY resultChanged)
+    // ---- 柜内异常（2026-12-14，Phase 1 规则版；模型接入留 Phase 2）----
+    Q_PROPERTY(bool    cabinetEnabled  READ cabinetEnabled  NOTIFY cabinetChanged)
+    Q_PROPERTY(int     cabinetState    READ cabinetStateInt NOTIFY cabinetChanged)   // 0 未知/1 正常/2 异常
+    Q_PROPERTY(QString cabinetStateText READ cabinetStateText NOTIFY cabinetChanged)
+    Q_PROPERTY(QString cabinetInfo     READ cabinetInfo     NOTIFY cabinetChanged)
+    Q_PROPERTY(QVariantList cabinetFindings READ cabinetFindings NOTIFY cabinetChanged)
 public:
     explicit InferenceManager(QObject* parent = nullptr);
     ~InferenceManager() override;
@@ -110,6 +167,12 @@ public:
     //   AppCore::executeAuth 用它取代原来的 `helmetViolation()` 判据。
     bool    helmetMustBlock() const { return helmet_state::mustBlock(m_helmetState); }
     QString compareInfo() const { return m_compareInfo; }
+    // ---- 柜内异常（2026-12-14）----
+    bool     cabinetEnabled()   const { return m_cabEnabled; }
+    int      cabinetStateInt()  const { return m_cabState; }   // 0 未知 / 1 正常 / 2 异常
+    QString  cabinetStateText() const;
+    QString  cabinetInfo()      const { return m_cabInfo; }
+    QVariantList cabinetFindings() const;   // 每路一条：{ch,state,text,why,confirm}
 
     // 上次成功推理距今多少秒（-1 = 从没跑过）。自检用。
     // 为什么需要它：AI 最典型的故障是"界面照旧、其实早就不出结果了"
@@ -125,6 +188,12 @@ public slots:
     void start();
     void stop();
     Q_INVOKABLE void detectNow();     // 界面「立即检测」
+    // 柜内异常：以当前画面标定基线（一键操作；主线程同步取一帧，便宜）
+    Q_INVOKABLE void setCabinetBaseline(int channel);
+    // 立刻抓一张确认帧（1080p + ROI，后台线程），现场核对"到底看到了什么"
+    Q_INVOKABLE void grabConfirmNow(int channel);
+    // 重新读 DDCJ_AI_JOBS / 子码流配置（改完环境或 ipc.env 后）
+    Q_INVOKABLE void reloadCabinetConfig();
 signals:
     void resultReady(const QVariantMap& r);
     void stateChanged();
@@ -132,12 +201,41 @@ signals:
     void helmetViolationChanged();
     void helmetStateChanged();   // ★ K24：四态变化（含进入 Fault）    // 主线程 → 后台线程：请算这一帧（wantCompare 决定要不要顺带跑 SFace）
     void requestProcess(const QImage &frame, bool wantCompare);
+    void cabinetChanged();                        // 柜内状态/文案变化
+    void cabinetAbnormal(const QString& reason);  // 异常上升沿（或冷却到期复报）
 private slots:
     void onTaskDone(int faceCount, double best, const QVariantList &boxes,
                     int helmetOk, int helmetNo, qint64 ms, const QVariantList &embedding);
 private:
     // 取不到帧时 onTaskDone 不跑，告警要靠它按时消退（否则摄像头一断就永远挂着）
     void expireHelmetViolation();
+    // ---- 柜内异常（2026-12-14，Phase 1 规则版）----
+    struct JobRt {
+        ai_cfg::JobSpec      spec;
+        QString              source;      // 解析后的实际源（ipc1/ipc2 → RTSP URL）
+        QString              expectSrc;   // 基线与帧源一致性判据
+        ai_cfg::CaptureSpec  quick;       // 粗筛帧规格（通常吃预览帧，不设）
+        ai_cfg::CaptureSpec  confirm;     // 确认帧规格（1080p + ROI）
+        qint64               nextDueMs = 0;
+        bool                 busy = false;
+    };
+    struct CabShare {
+        int     state = 0;                // 0 未知 / 1 正常 / 2 异常
+        QString why;
+        QString lastConfirm;
+        qint64  lastAtMs = 0;
+    };
+    void buildJobs();                     // 读 parseJobs 并解析源（含子码流）
+    QString sourceForJob(ai_cfg::AiJob job) const;   // 解析后的实际源；未配置返回空
+    void tickCabinet(qint64 nowMs);       // 按每个任务的周期派发
+    void onCabinetDone(int channel, float ratio, float shift, int maxCells, float maxDiff,
+                       int verdict, bool alarmNow, const QString& why,
+                       const QString& confirmPath, int confirmW, int confirmH,
+                       qint64 costMs, const QString& err);
+    void loadCabinetBaselines();
+    QString cabBaselinePath(int channel) const;
+    QString cabConfirmPath(int channel) const;
+    int     worstCabinetState() const;
 
 public:
     // ★ 第二轮审计 K23（2026-12-12）：模型重试退避的**纯函数**，供单测断言。
@@ -185,4 +283,16 @@ private:
     helmet_state::State m_helmetState = helmet_state::State::Unknown;
     void updateHelmetState();          // 由 onTaskDone / 取帧失败路径调用
     qint64  m_lastRunMs = 0;          // 上次推理成功的时刻（自检看"多久没出结果"）
+
+    // ---- 柜内异常（2026-12-14）----
+    QVector<JobRt>       m_jobs;       // 含人脸/安全帽/柜内，按 ai_cfg 解析
+    CabinetTask*         m_cabTask = nullptr;
+    bool                 m_cabEnabled = false;
+    int                  m_cabState = 0;        // 聚合最严重的一路
+    QString              m_cabInfo;
+    QHash<int, CabShare> m_cab;                 // channel → 状态
+    // ★ 2026-12-14：日志节流。没标定/画面没变化时不必每 30 秒刷两条 ——
+    //   只在"结论变了"和每 10 次采样（约 5 分钟）时打一条心跳。
+    QHash<int, QString> m_cabLastLogged;
+    int  m_cabSamples = 0;
 };

@@ -164,7 +164,9 @@ PageBase {
         model: ch
         Card {
             // 这一路有没有配源（RTSP 或板载 MIPI）—— 状态灯/文案共用
-            readonly property bool hasSource: modelData.rtsp || modelData.dev
+            // ★ 2026-12-14：预览源单独一个键（previewRtsp）。默认=主码流，
+            //   DDCJ_PREVIEW_SRC=sub 时=子码流；录像仍用主码流（rtsp）。
+            readonly property bool hasSource: modelData.previewRtsp || modelData.rtsp || modelData.dev
             // 排版(2026-10-24): 两路画面卡 fillHeight 均分剩余高度, 预览区更大、
             // 页面无留白; preferredHeight 仅作内容不足时的兜底
             visible: page.videoSelect === 0 || modelData.id === page.videoSelect
@@ -177,7 +179,8 @@ PageBase {
                     // ★ 2026-12-09 / G-020：标出这一路的源类型，别让"板载 MIPI"和 IPC 混在一起
                     Label {
                         visible: text.length > 0
-                        text: modelData.dev ? "板载摄像头" : (modelData.rtsp ? "网络摄像头" : "")
+                        text: modelData.dev ? "板载摄像头"
+                              : (modelData.rtsp ? ("网络摄像头 · " + (modelData.previewSrc || "主码流")) : "")
                         font.pixelSize: 12; color: Theme.ink3
                     }
                     // 在线灯跟着**实际画面**(vv.live)走，不是"配了地址就算在线"。
@@ -207,7 +210,8 @@ PageBase {
                     VideoView {
                         id: vv
                         anchors.fill: parent
-                        source: modelData.rtsp ? modelData.rtsp : (modelData.dev ? modelData.dev : "")
+                        source: modelData.previewRtsp ? modelData.previewRtsp
+                                : (modelData.dev ? modelData.dev : "")
                         // 180° 翻转（吸顶/倒装）：由 DDCJ_IPCn_ROTATE=180 配，
                         // 摄像头摆正后改回 0 即可，不用重新编译
                         rotate: modelData.rotate === 180 ? 180 : 0
@@ -282,6 +286,77 @@ PageBase {
     // ---------- AI 检测（页尾一行摘要，细节默认收起）----------
     // 现场只需要一眼知道：模型有没有在跑、这次检出几张脸；
     // 取帧来源 / RKNN / 比对分数 这些是联调信息，展开才看。
+    // ---------- 柜内异常（2026-12-14，Phase 1 规则版）----------
+    // 状态口径：0=未知（未标定/光照变化/取帧失败）/1=正常/2=异常。
+    // "未知"显示成中性告警色，不能画成绿灯 —— 那会把"没在检测"说成"柜内正常"。
+    Card {
+        visible: AppCore.inference.cabinetEnabled
+        Layout.fillWidth: true; Layout.leftMargin: 20; Layout.rightMargin: 20
+        Layout.preferredHeight: cabCol.implicitHeight + 24
+
+        ColumnLayout {
+            id: cabCol
+            x: 12; y: 12
+            width: parent.width - 24
+            spacing: 6
+
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Rectangle {
+                    width: 10; height: 10; radius: 5
+                    color: AppCore.inference.cabinetState === 2 ? Theme.danger
+                         : (AppCore.inference.cabinetState === 1 ? Theme.ok : Theme.warn)
+                    Layout.alignment: Qt.AlignVCenter
+                }
+                Label { text: "柜内异常"; font.pixelSize: 14; font.bold: true; color: Theme.ink }
+                Label {
+                    Layout.fillWidth: true
+                    text: AppCore.inference.cabinetStateText
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 12
+                    color: AppCore.inference.cabinetState === 2 ? Theme.danger : Theme.ink3
+                }
+            }
+
+            Repeater {
+                model: AppCore.inference.cabinetFindings
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    Label {
+                        text: "通道 " + modelData.ch
+                        font.pixelSize: 12; color: Theme.ink
+                        Layout.preferredWidth: 60
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: modelData.text + (modelData.why ? "（" + modelData.why + "）" : "")
+                        font.pixelSize: 12
+                        color: modelData.state === 2 ? Theme.danger
+                             : (modelData.state === 1 ? Theme.ok : Theme.ink3)
+                    }
+                    Btn {
+                        text: "标定基线"; variant: "outline"; fs: 12
+                        Layout.preferredHeight: 52; Layout.preferredWidth: 92
+                        onClicked: AppCore.inference.setCabinetBaseline(modelData.ch)
+                    }
+                    Btn {
+                        text: "抓确认帧"; variant: "neutral"; fs: 12
+                        Layout.preferredHeight: 52; Layout.preferredWidth: 92
+                        onClicked: AppCore.inference.grabConfirmNow(modelData.ch)
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "粗筛吃预览帧（不额外占流），异常时抓一帧主码流存证；"
+                      + "DDCJ_AI_JOBS 启用/改源，DDCJ_CABINET_SEC 改采样周期"
+                font.pixelSize: 12; color: Theme.ink3
+            }
+        }
+    }
+
     Card {
         id: aiCard
         property bool expanded: false

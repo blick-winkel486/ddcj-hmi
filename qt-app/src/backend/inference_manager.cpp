@@ -8,11 +8,17 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
+#include <QTextStream>
 #include <QThread>
 #include <QTime>
 #include <QTimer>
+
+#include "ai_source.h"   // canonicalAiSource（任务源规范化）
+#include <QCoreApplication>
 
 // ★ 2026-12-10：安全帽告警防抖参数。
 //   连续 2 次（5 秒周期 → 约 10 秒）检出未戴才升告警，滤掉单帧误检；
@@ -32,6 +38,9 @@ qint64 InferenceManager::modelRetryDelayMs(int failCount)
 }
 
 InferenceManager::InferenceManager(QObject* parent) : QObject(parent) {
+    // ★ 2026-12-14：柜内基线的跨线程投递要用 QVector<float>
+    //   （Qt 只给常见容器预注册了一部分类型，float 版没有）。
+    qRegisterMetaType<QVector<float>>("QVector<float>");
     m_sourceDesc = AiVision::sourceDescription();
     // ★ K23：构造时只做一次"能不能用"的探测，但**不把它固化成总闸**。
     //   探不通也照样启动定时器，由 probeXxxModel() 在退避窗口后自动重试。
@@ -68,7 +77,18 @@ InferenceManager::InferenceManager(QObject* parent) : QObject(parent) {
     connect(m_task, &InferenceTask::done, this, &InferenceManager::onTaskDone);
     // 线程退出时把 worker 删掉（它没有 parent，moveToThread 之后必须这样收尾）
     connect(m_thread, &QThread::finished, m_task, &QObject::deleteLater);
+
+    // ★ 2026-12-14：柜内异常 worker —— 与 InferenceTask 同一条 ai-infer 线程，
+    //   但独立对象：它的源/规格/周期都不同，且冷抓要 1~2 秒，不能挤人脸那 5 秒一轮。
+    m_cabTask = new CabinetTask;
+    m_cabTask->moveToThread(m_thread);
+    connect(m_cabTask, &CabinetTask::done, this, &InferenceManager::onCabinetDone);
+    connect(m_thread, &QThread::finished, m_cabTask, &QObject::deleteLater);
+
     m_thread->start();
+
+    buildJobs();          // 解析 DDCJ_AI_JOBS / 子码流 / 取帧规格（缺省=改造前行为）
+    loadCabinetBaselines();
 
     m_timer = new QTimer(this);
     // AI 取帧会占 CPU/NPU，界面上只是"露一眼"，不需要更快。
@@ -77,7 +97,12 @@ InferenceManager::InferenceManager(QObject* parent) : QObject(parent) {
     //   但"同一时刻两个任务一起抢 CPU"仍会拉长两边的时间，错开更稳）。
     m_timer->setInterval(5000);
     // runFrame 现在带参数（要不要顺带比对），不能被无参信号直连，用 lambda 转一层
-    connect(m_timer, &QTimer::timeout, this, [this] { runFrame(false); });
+    // ★ 2026-12-14：同一个 5 s tick 也驱动柜内任务（各任务按自己的 nextDueMs 门控），
+    //   不再多起一个定时器 —— 定时器越多，与 Modbus 轮询撞车的面越大。
+    connect(m_timer, &QTimer::timeout, this, [this] {
+        runFrame(false);
+        tickCabinet(frame_watch::monotonicMs());
+    });
 }
 
 InferenceManager::~InferenceManager() {
@@ -208,7 +233,10 @@ void InferenceManager::runFrame(bool wantCompare) {
     // 而 VideoView 是 QObject，拿到后台线程去碰才是不安全的。
     // ★ G-071（2026-12-09）：主线程只走 quick 入口 —— 即便 hasReusableFrame() 判定后
     //   来源恰好变化，也不会在这里冷抓把事件循环按住。
-    const QImage frame = AiVision::grabFrameQuick();
+    // ★ 2026-12-14：源取"人脸任务"的源（缺省 = DDCJ_AI_SOURCE，与改造前一致），
+    //   这样人脸/安全帽走 MIPI、柜内任务走 IPC 时不会互相串源。
+    const QString faceSrc = sourceForJob(ai_cfg::AiJob::Face);
+    const QImage frame = AiVision::grabFrameQuickForSource(faceSrc, ai_cfg::CaptureSpec());
     if (frame.isNull()) {
         m_faces = 0; m_best = 0.0;
         m_helmetNoStreak = 0;
@@ -463,4 +491,590 @@ int InferenceManager::lastRunAgeSec() const
     if (m_lastRunMs <= 0) return -1;          // 一次都没跑成过
     const qint64 d = frame_watch::monotonicMs() - m_lastRunMs;
     return int(qMax<qint64>(0, d) / 1000);
+}
+
+// ============================================================
+// 柜内异常（2026-12-14，Phase 1 规则版）
+// ------------------------------------------------------------
+// 两级检测：
+//   粗筛 —— 吃"预览帧"（视频页开着时是内存拷贝，0 会话 0 额外解码），
+//           形态是 32×18 网格差分，不需要高分辨率；
+//   确认 —— 粗筛报异常时，后台线程冷抓一帧 **主码流 + ROI** 存成证据图。
+//           主码流是"到模型前降采样次数最少"的源：小目标（老鼠/手套）的
+//           细节只有它保得住；Phase 2 的模型就跑在这张确认帧上。
+// 为什么不在 worker 里判"是不是老鼠"：现在没有样本、也没有模型，
+//   规则版先解决"柜内多/少了东西"的发现问题，分类留给 Phase 2。
+// ============================================================
+
+namespace {
+
+// 基线文件：data/cabinet/baseline_ch<N>.grid（文本，人可读，坏了也只是重标定）
+QString cabDir()
+{
+    return QCoreApplication::applicationDirPath() + QStringLiteral("/data/cabinet");
+}
+
+bool saveGrid(const QString& path, const QVector<float>& v, int cols, int rows,
+              const QString& src)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    QTextStream ts(&f);
+    ts << "# cols=" << cols << " rows=" << rows << "\n";
+    ts << "# src=" << src << "\n";
+    ts << "# ts=" << QDateTime::currentDateTime().toString(Qt::ISODate) << "\n";
+    for (int i = 0; i < v.size(); ++i) {
+        ts << QString::number(double(v.at(i)), 'f', 4);
+        ts << ((i % cols == cols - 1) ? QStringLiteral("\n") : QStringLiteral(" "));
+    }
+    return true;
+}
+
+bool loadGrid(const QString& path, QVector<float>* v, int* cols, int* rows, QString* src)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    QTextStream ts(&f);
+    int c = 32, r = 18;
+    QString s;
+    QVector<float> out;
+    QString line;
+    while (ts.readLineInto(&line)) {
+        const QString t = line.trimmed();
+        if (t.isEmpty()) continue;
+        if (t.startsWith(QLatin1Char('#'))) {
+            if (t.startsWith(QLatin1String("# cols="))) {
+                const QStringList parts = t.mid(7).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                c = parts.value(0).toInt();
+                r = parts.value(1).remove(QLatin1String("rows=")).toInt();
+            } else if (t.startsWith(QLatin1String("# src="))) {
+                s = t.mid(6).trimmed();
+            }
+            continue;
+        }
+        for (const QString& tok : t.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+            out.append(tok.toFloat());
+    }
+    if (c <= 0 || r <= 0 || out.size() != c * r) return false;
+    if (v) *v = out;
+    if (cols) *cols = c;
+    if (rows) *rows = r;
+    if (src) *src = s;
+    return true;
+}
+
+}   // namespace
+
+CabinetTask::CabinetTask(QObject* parent) : QObject(parent)
+{
+    // 阈值先用默认；现场按真实柜内画面校准（Phase 1 的调参入口见 setTuning）。
+    m_cfg = cabinet_watch::JudgeCfg();
+}
+
+void CabinetTask::setBaseline(int channel, const QVector<float>& values, const QString& src)
+{
+    QMutexLocker lk(&m_mx);
+    m_base[channel] = values;
+    m_baseSrc[channel] = src;
+    // 新基线 = 重新开始攒连续次数（旧 streak 是相对旧基线的）
+    if (m_state.contains(channel)) m_state[channel] = cabinet_watch::JudgeState();
+}
+
+void CabinetTask::clearBaseline(int channel)
+{
+    QMutexLocker lk(&m_mx);
+    m_base.remove(channel);
+    m_baseSrc.remove(channel);
+    if (m_state.contains(channel)) m_state[channel] = cabinet_watch::JudgeState();
+}
+
+void CabinetTask::setCurrentSource(int channel, const QString& src)
+{
+    QMutexLocker lk(&m_mx);
+    m_curSrc[channel] = src;
+}
+
+void CabinetTask::setAutoCalibrate(bool on)
+{
+    QMutexLocker lk(&m_mx);
+    m_autoCal = on;
+}
+
+void CabinetTask::requestConfirm(int channel)
+{
+    QMutexLocker lk(&m_mx);
+    m_forceConfirm[channel] = true;
+}
+
+void CabinetTask::process(int channel, const QImage& frame, const QRectF& roi,
+                          const QString& coldSource, int coldW, int coldH,
+                          const QRectF& coldRoi, bool allowCold, qint64 nowMs,
+                          const QString& confirmPath)
+{
+    QElapsedTimer et;
+    et.start();
+    QImage img = frame;
+    int cw = 0, chh = 0;
+    QString confirm;
+
+    if (img.isNull() && allowCold && !coldSource.isEmpty()) {
+        ai_cfg::CaptureSpec spec;
+        spec.size = QSize(coldW, coldH);
+        spec.roi = coldRoi;
+        img = AiVision::grabFrameForSource(coldSource, spec, true, nullptr);
+        if (!img.isNull()) {
+            cw = img.width();
+            chh = img.height();
+        }
+    }
+
+    if (img.isNull()) {
+        emit done(channel, 0.f, 0.f, 0, 0.f, int(cabinet_watch::Verdict::Unknown),
+                  false, QString(), confirm, cw, chh, et.elapsed(),
+                  QStringLiteral("取帧失败（既无预览帧，冷抓也失败）"));
+        return;
+    }
+
+    const cabinet_watch::Grid g = cabinet_watch::gridFromImage(img, roi);
+    if (!g.isValid()) {
+        emit done(channel, 0.f, 0.f, 0, 0.f, int(cabinet_watch::Verdict::Unknown),
+                  false, QString(), confirm, cw, chh, et.elapsed(),
+                  QStringLiteral("画面网格化失败"));
+        return;
+    }
+
+    QVector<float> base;
+    QString baseSrc;
+    QString curSrc;
+    bool autoCal = false;
+    {
+        QMutexLocker lk(&m_mx);
+        base = m_base.value(channel);
+        baseSrc = m_baseSrc.value(channel);
+        curSrc = m_curSrc.value(channel);
+        autoCal = m_autoCal;
+    }
+    if (base.size() != g.v.size()) {
+        // ★ 2026-12-14：首次自动标定（默认关）。没有预览帧、只能冷抓时也能起基线，
+        //   否则"柜内无人值守部署"第一次永远停在"未知"。
+        if (autoCal) {
+            QString path;
+            if (!confirmPath.isEmpty())
+                path = QFileInfo(confirmPath).absolutePath()
+                       + QStringLiteral("/baseline_ch%1.grid").arg(channel);
+            QString src;
+            {
+                QMutexLocker lk(&m_mx);
+                src = m_curSrc.value(channel);
+                m_base[channel] = g.v;
+                m_baseSrc[channel] = src;
+                m_state[channel] = cabinet_watch::JudgeState();
+            }
+            const bool saved = path.isEmpty()
+                                   ? false
+                                   : saveGrid(path, g.v, g.cols, g.rows, src);
+            emit done(channel, 0.f, 0.f, 0, 0.f, int(cabinet_watch::Verdict::Ok),
+                      false, QStringLiteral("已用开机首帧自动标定基线"), confirm,
+                      cw, chh, et.elapsed(),
+                      saved ? QString() : QStringLiteral("基线写盘失败（重启后会重新标定）"));
+            return;
+        }
+        emit done(channel, 0.f, 0.f, 0, 0.f, int(cabinet_watch::Verdict::Unknown),
+                  false, QStringLiteral("基线未标定（界面点「以当前画面为基线」）"),
+                  confirm, cw, chh, et.elapsed(), QString());
+        return;
+    }
+    if (!curSrc.isEmpty() && !baseSrc.isEmpty() && baseSrc != curSrc) {
+        emit done(channel, 0.f, 0.f, 0, 0.f, int(cabinet_watch::Verdict::Unknown),
+                  false, QStringLiteral("基线来自另一路源（改过码流/地址），请重新标定"),
+                  confirm, cw, chh, et.elapsed(), QString());
+        return;
+    }
+
+    cabinet_watch::Grid bg;
+    bg.cols = g.cols;
+    bg.rows = g.rows;
+    bg.v = base;
+    const cabinet_watch::DiffResult diff = cabinet_watch::compare(g, bg);
+    cabinet_watch::JudgeState& st = m_state[channel];
+    bool alarm = false;
+    const cabinet_watch::Verdict v = cabinet_watch::judge(st, diff, m_cfg, nowMs, &alarm);
+
+    // ★ 2026-12-14：确认帧只在「有基线且判定异常」或「人工点抓」时落盘。
+    //   原实现在冷抓成功后就写盘 → 没标定时每 30 s 两张 ≈ 5 GB/天（板上实测踩到）。
+    bool force = false;
+    {
+        QMutexLocker lk(&m_mx);
+        force = m_forceConfirm.take(channel);
+    }
+    // 注意：没有基线时 v 必然是 Unknown —— 不能据此落盘，否则又回到"每 30 s 两张"
+    const bool haveBaseline = (base.size() == g.v.size());
+    if (!img.isNull() && !confirmPath.isEmpty()
+        && (force || (haveBaseline && v != cabinet_watch::Verdict::Ok))) {
+        QDir().mkpath(QFileInfo(confirmPath).absolutePath());
+        if (img.save(confirmPath, "JPG", 90)) confirm = confirmPath;
+    }
+
+    emit done(channel, diff.changedRatio, diff.globalShift, diff.maxRegionCells,
+              diff.maxRegionDiff, int(v), alarm, st.why, confirm, cw, chh,
+              et.elapsed(), QString());
+}
+
+// ------------------------------------------------------------
+// InferenceManager：任务表 / 调度 / 结果落地
+// ------------------------------------------------------------
+QString InferenceManager::sourceForJob(ai_cfg::AiJob job) const
+{
+    for (const JobRt& rt : m_jobs)
+        if (rt.spec.job == job) return rt.source;
+    return QString();
+}
+
+QString InferenceManager::cabBaselinePath(int channel) const
+{
+    return cabDir() + QStringLiteral("/baseline_ch%1.grid").arg(channel);
+}
+
+QString InferenceManager::cabConfirmPath(int channel) const
+{
+    return cabDir() + QStringLiteral("/last_confirm_ch%1.jpg").arg(channel);
+}
+
+void InferenceManager::buildJobs()
+{
+    // 只把关心的键装进 QHash（parseJobs 是纯函数，不读全局环境，方便单测）
+    static const char* kKeys[] = {
+        "DDCJ_AI_SOURCE", "DDCJ_AI_JOBS", "DDCJ_CABINET_SEC", "DDCJ_CABINET_MODE",
+        "DDCJ_AI_CAPTURE_W", "DDCJ_AI_CAPTURE_H", "DDCJ_AI_ROI_CH1", "DDCJ_AI_ROI_CH2",
+        "DDCJ_IPC1_URL", "DDCJ_IPC2_URL", "DDCJ_IPC1_SUB_URL", "DDCJ_IPC2_SUB_URL"
+    };
+    QHash<QString, QString> env;
+    for (const char* k : kKeys) {
+        const QString key = QString::fromLatin1(k);
+        env.insert(key, qEnvironmentVariable(k));
+    }
+
+    QStringList problems;
+    const QVector<ai_cfg::JobSpec> specs = ai_cfg::parseJobs(env, &problems);
+    for (const QString& p : problems)
+        qWarning().noquote() << "[AI] 任务配置有问题:" << p;
+
+    m_jobs.clear();
+    m_cabEnabled = false;
+    // 首次自动标定（默认关）：柜内无人值守部署时，没有预览帧也能起基线
+    const bool autoCal = qEnvironmentVariableIntValue("DDCJ_CABINET_CALIBRATE") == 1;
+    if (m_cabTask) {
+        QMetaObject::invokeMethod(m_cabTask, "setAutoCalibrate", Qt::QueuedConnection,
+                                  Q_ARG(bool, autoCal));
+    }
+    if (autoCal)
+        qInfo().noquote() << "[柜内] 首次自动标定已开启（DDCJ_CABINET_CALIBRATE=1）："
+                             "没有基线时会用开机首帧建基线";
+    for (const ai_cfg::JobSpec& s : specs) {
+        JobRt rt;
+        rt.spec = s;
+        const QString canon = aiframe::canonicalAiSource(s.source);
+        QString src = canon;
+
+        // ipc1/ipc2 别名 → 实际 RTSP；显式 rtsp:// 或 /dev/videoN 原样用
+        if (canon == QLatin1String("ipc1") || canon == QLatin1String("ipc2")) {
+            const QString idx = canon.right(1);
+            const QByteArray kMain = QStringLiteral("DDCJ_IPC%1_URL").arg(idx).toUtf8();
+            const QByteArray kSub  = QStringLiteral("DDCJ_IPC%1_SUB_URL").arg(idx).toUtf8();
+            const QString mainUrl = qEnvironmentVariable(kMain.constData()).trimmed();
+            QString subUrl = qEnvironmentVariable(kSub.constData()).trimmed();
+            if (subUrl.isEmpty()) subUrl = ai_cfg::substreamUrl(mainUrl);
+            if (s.sub) {
+                if (!subUrl.isEmpty()) {
+                    src = subUrl;
+                } else {
+                    qWarning().noquote()
+                        << QStringLiteral("[AI] 柜内任务要子码流，但推不出子码流地址（%1）"
+                                          "→ 回退主码流，解码开销上升").arg(canon);
+                    src = mainUrl;
+                }
+            } else {
+                src = mainUrl;
+            }
+        }
+
+        rt.source = src;
+        rt.expectSrc = src;
+        rt.quick = ai_cfg::parseCaptureSpec(env, ai_cfg::channelOf(s.job));
+        rt.confirm = rt.quick;
+        if (ai_cfg::isCabinet(s.job) && rt.confirm.size.width() <= 0) {
+            // 柜内确认帧的默认规格：1280×720（有 ROI 时按 ROI 再裁）。
+            // 不直接上 1920×1080 是为了先给一个"够用且稳"的默认，现场可调。
+            rt.confirm.size = QSize(1280, 720);
+        }
+        rt.nextDueMs = 0;               // 首轮立即跑一次
+        rt.busy = false;
+        if (ai_cfg::isCabinet(s.job) && s.enabled) m_cabEnabled = true;
+        if (ai_cfg::isCabinet(s.job) && s.enabled && m_cabTask) {
+            // 让 worker 知道"当前这一路用的是哪个源"，与基线来源比对用
+            QMetaObject::invokeMethod(m_cabTask, "setCurrentSource", Qt::QueuedConnection,
+                                      Q_ARG(int, ai_cfg::channelOf(s.job)),
+                                      Q_ARG(QString, src));
+        }
+        m_jobs.append(rt);
+    }
+
+    if (m_cabEnabled) {
+        const QString desc = sourceForJob(ai_cfg::AiJob::CabinetCh1);
+        qInfo().noquote() << "[AI] 柜内异常已启用（规则版）· 通道1源 ="
+                          << (desc.isEmpty() ? QStringLiteral("(未配置)") : desc);
+    } else {
+        qInfo().noquote() << "[AI] 柜内异常未启用（DDCJ_AI_JOBS 里没有 cabinetN 条目）";
+    }
+}
+
+void InferenceManager::loadCabinetBaselines()
+{
+    if (!m_cabEnabled || !m_cabTask) return;
+    for (const JobRt& rt : m_jobs) {
+        if (!ai_cfg::isCabinet(rt.spec.job) || !rt.spec.enabled) continue;
+        const int ch = ai_cfg::channelOf(rt.spec.job);
+        QVector<float> v;
+        QString src;
+        if (loadGrid(cabBaselinePath(ch), &v, nullptr, nullptr, &src)) {
+            QMetaObject::invokeMethod(m_cabTask, "setBaseline", Qt::QueuedConnection,
+                                      Q_ARG(int, ch), Q_ARG(QVector<float>, v),
+                                      Q_ARG(QString, src));
+            qInfo().noquote() << "[柜内] 基线已读回: 通道" << ch << "源" << src;
+        } else {
+            qInfo().noquote() << "[柜内] 通道" << ch
+                              << "还没有基线 —— 界面点「以当前画面为基线」";
+        }
+    }
+}
+
+void InferenceManager::tickCabinet(qint64 nowMs)
+{
+    if (!m_cabEnabled || !m_cabTask) return;
+    for (JobRt& rt : m_jobs) {
+        if (!ai_cfg::isCabinet(rt.spec.job) || !rt.spec.enabled) continue;
+        if (rt.busy) continue;
+        if (nowMs < rt.nextDueMs) continue;
+
+        const int ch = ai_cfg::channelOf(rt.spec.job);
+        // 粗筛：优先"便宜"来源（视频页开着就是内存帧，0 会话）
+        const QImage frame = AiVision::grabFrameQuickForSource(rt.source, rt.quick);
+        const bool needCold = frame.isNull();
+
+        rt.busy = true;
+        rt.nextDueMs = nowMs + rt.spec.periodMs;
+        QMetaObject::invokeMethod(m_cabTask, "process", Qt::QueuedConnection,
+                                  Q_ARG(int, ch), Q_ARG(QImage, frame),
+                                  Q_ARG(QRectF, rt.quick.roi),
+                                  Q_ARG(QString, rt.source),
+                                  Q_ARG(int, rt.confirm.size.width()),
+                                  Q_ARG(int, rt.confirm.size.height()),
+                                  Q_ARG(QRectF, rt.confirm.roi),
+                                  Q_ARG(bool, needCold), Q_ARG(qint64, nowMs),
+                                  Q_ARG(QString, cabConfirmPath(ch)));
+    }
+}
+
+void InferenceManager::onCabinetDone(int channel, float ratio, float shift, int maxCells,
+                                     float maxDiff, int verdict, bool alarmNow,
+                                     const QString& why, const QString& confirmPath,
+                                     int confirmW, int confirmH, qint64 costMs,
+                                     const QString& err)
+{
+    for (JobRt& rt : m_jobs) {
+        if (ai_cfg::isCabinet(rt.spec.job) && ai_cfg::channelOf(rt.spec.job) == channel)
+            rt.busy = false;
+    }
+
+    CabShare& s = m_cab[channel];
+    const int  prevState = s.state;
+    const QString prevWhy = s.why;
+    s.state = verdict;
+    s.why = err.isEmpty() ? why : err;
+    s.lastAtMs = frame_watch::monotonicMs();
+    if (!confirmPath.isEmpty()) s.lastConfirm = confirmPath;
+    ++m_cabSamples;
+
+    m_cabState = worstCabinetState();
+    QStringList bits;
+    for (const JobRt& rt : m_jobs) {
+        if (!ai_cfg::isCabinet(rt.spec.job) || !rt.spec.enabled) continue;
+        const int ch = ai_cfg::channelOf(rt.spec.job);
+        const CabShare st = m_cab.value(ch);
+        bits << QStringLiteral("通道%1 %2%3")
+                    .arg(ch)
+                    .arg(cabinet_watch::verdictText(cabinet_watch::Verdict(st.state)))
+                    .arg(st.why.isEmpty() ? QString() : QStringLiteral("（%1）").arg(st.why));
+    }
+    m_cabInfo = bits.join(QStringLiteral(" · "));
+
+    // ★ 2026-12-14：日志节流。结论没变就每 10 次采样打一条心跳，
+    //   避免"没标定"这种长期状态每 30 秒刷两条、把 journal 淹掉。
+    const QString sig = QStringLiteral("%1|%2").arg(verdict).arg(s.why);
+    const bool changed = (prevState != s.state) || (prevWhy != s.why);
+    const bool heartbeat = (m_cabSamples % 10 == 0);
+    if (changed || heartbeat) {
+        if (changed) m_cabLastLogged[channel] = sig;
+        qInfo().noquote() << "[柜内] 通道" << channel
+                          << cabinet_watch::verdictText(cabinet_watch::Verdict(verdict))
+                          << QStringLiteral("占比=%1% 最大块=%2格 差值=%3 耗时=%4ms")
+                                 .arg(ratio * 100.0f, 0, 'f', 2)
+                                 .arg(maxCells)
+                                 .arg(maxDiff, 0, 'f', 2)
+                                 .arg(costMs)
+                          // 只有真落盘了才报"确认帧"，否则只是冷抓尺寸（避免误以为写了盘）
+                          << (!confirmPath.isEmpty()
+                                  ? QStringLiteral("确认帧=%1x%2 已落盘").arg(confirmW).arg(confirmH)
+                                  : (confirmW > 0
+                                         ? QStringLiteral("抓帧=%1x%2（未落盘）").arg(confirmW).arg(confirmH)
+                                         : QString()))
+                          << (s.why.isEmpty() ? QString() : QStringLiteral("· %1").arg(s.why));
+    }
+
+    emit cabinetChanged();
+    if (alarmNow) {
+        const QString reason = QStringLiteral("柜内通道%1：%2")
+                                   .arg(channel)
+                                   .arg(s.why.isEmpty() ? QStringLiteral("检测到变化") : s.why);
+        emit cabinetAbnormal(reason);
+    }
+}
+
+int InferenceManager::worstCabinetState() const
+{
+    int worst = -1;
+    for (const JobRt& rt : m_jobs) {
+        if (!ai_cfg::isCabinet(rt.spec.job) || !rt.spec.enabled) continue;
+        const int ch = ai_cfg::channelOf(rt.spec.job);
+        const int st = m_cab.contains(ch) ? m_cab.value(ch).state : 0;
+        worst = qMax(worst, st);
+    }
+    if (worst < 0) return 0;
+    return worst;
+}
+
+QString InferenceManager::cabinetStateText() const
+{
+    if (!m_cabEnabled) return QStringLiteral("未启用");
+    switch (m_cabState) {
+    case 2: return QStringLiteral("异常");
+    case 1: return QStringLiteral("正常");
+    default: break;
+    }
+    return QStringLiteral("未知");
+}
+
+QVariantList InferenceManager::cabinetFindings() const
+{
+    QVariantList out;
+    for (const JobRt& rt : m_jobs) {
+        if (!ai_cfg::isCabinet(rt.spec.job) || !rt.spec.enabled) continue;
+        const int ch = ai_cfg::channelOf(rt.spec.job);
+        const CabShare st = m_cab.value(ch);
+        QVariantMap m;
+        m.insert(QStringLiteral("ch"), ch);
+        m.insert(QStringLiteral("state"), st.state);
+        m.insert(QStringLiteral("text"),
+                 cabinet_watch::verdictText(cabinet_watch::Verdict(st.state)));
+        m.insert(QStringLiteral("why"), st.why);
+        m.insert(QStringLiteral("confirm"), st.lastConfirm);
+        m.insert(QStringLiteral("ageSec"),
+                 st.lastAtMs > 0 ? (frame_watch::monotonicMs() - st.lastAtMs) / 1000 : -1);
+        out.append(m);
+    }
+    return out;
+}
+
+void InferenceManager::setCabinetBaseline(int channel)
+{
+    if (!m_cabEnabled || !m_cabTask) {
+        m_cabInfo = QStringLiteral("柜内异常未启用（DDCJ_AI_JOBS 未配置 cabinet%1）")
+                        .arg(channel);
+        emit cabinetChanged();
+        return;
+    }
+    // 取"柜内任务"的源；标定用预览帧（便宜）；没有预览帧就直接说清楚，不猜
+    ai_cfg::JobSpec spec;
+    QString src;
+    ai_cfg::CaptureSpec quick;
+    bool found = false;
+    for (const JobRt& rt : m_jobs) {
+        if (ai_cfg::isCabinet(rt.spec.job) && ai_cfg::channelOf(rt.spec.job) == channel
+            && rt.spec.enabled) {
+            spec = rt.spec;
+            src = rt.source;
+            quick = rt.quick;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        m_cabInfo = QStringLiteral("通道%1 没有启用柜内任务").arg(channel);
+        emit cabinetChanged();
+        return;
+    }
+
+    const QImage img = AiVision::grabFrameQuickForSource(src, quick);
+    if (img.isNull()) {
+        m_cabInfo = QStringLiteral("标定失败：通道%1 没有可用画面（打开视频页或等相机出帧）")
+                        .arg(channel);
+        emit cabinetChanged();
+        return;
+    }
+    const cabinet_watch::Grid g = cabinet_watch::gridFromImage(img, quick.roi);
+    if (!g.isValid()) {
+        m_cabInfo = QStringLiteral("标定失败：通道%1 画面网格化失败").arg(channel);
+        emit cabinetChanged();
+        return;
+    }
+    if (!saveGrid(cabBaselinePath(channel), g.v, g.cols, g.rows, src)) {
+        m_cabInfo = QStringLiteral("标定失败：基线写盘失败（盘只读/空间不足？）");
+        emit cabinetChanged();
+        return;
+    }
+    QMetaObject::invokeMethod(m_cabTask, "setBaseline", Qt::QueuedConnection,
+                              Q_ARG(int, channel), Q_ARG(QVector<float>, g.v),
+                              Q_ARG(QString, src));
+    CabShare& s = m_cab[channel];
+    s.state = 1;                     // 刚标定完 = 与基线一致
+    s.why.clear();
+    m_cabState = worstCabinetState();
+    m_cabInfo = QStringLiteral("通道%1 基线已标定（%2×%3 画面）")
+                    .arg(channel).arg(img.width()).arg(img.height());
+    qInfo().noquote() << "[柜内] 基线已标定: 通道" << channel << "源" << src
+                      << "画面" << img.width() << "x" << img.height();
+    emit cabinetChanged();
+}
+
+void InferenceManager::grabConfirmNow(int channel)
+{
+    if (!m_cabEnabled || !m_cabTask) return;
+    for (JobRt& rt : m_jobs) {
+        if (!ai_cfg::isCabinet(rt.spec.job) || !rt.spec.enabled) continue;
+        if (ai_cfg::channelOf(rt.spec.job) != channel) continue;
+        rt.busy = true;
+        rt.nextDueMs = frame_watch::monotonicMs() + rt.spec.periodMs;
+        // 让 worker 知道"这次是人工点抓"，必须落盘
+        QMetaObject::invokeMethod(m_cabTask, "requestConfirm", Qt::QueuedConnection,
+                                  Q_ARG(int, channel));
+        // 强制走冷抓（allowCold=true）→ 后台线程抓 1080p ROI 并落盘证据图
+        QMetaObject::invokeMethod(m_cabTask, "process", Qt::QueuedConnection,
+                                  Q_ARG(int, channel), Q_ARG(QImage, QImage()),
+                                  Q_ARG(QRectF, rt.quick.roi), Q_ARG(QString, rt.source),
+                                  Q_ARG(int, rt.confirm.size.width()),
+                                  Q_ARG(int, rt.confirm.size.height()),
+                                  Q_ARG(QRectF, rt.confirm.roi), Q_ARG(bool, true),
+                                  Q_ARG(qint64, frame_watch::monotonicMs()),
+                                  Q_ARG(QString, cabConfirmPath(channel)));
+        return;
+    }
+}
+
+void InferenceManager::reloadCabinetConfig()
+{
+    buildJobs();
+    loadCabinetBaselines();
+    m_cabState = worstCabinetState();
+    emit cabinetChanged();
 }

@@ -10,12 +10,15 @@
 #include <vector>
 
 #include "ai_geom.h"
+#include "ai_cfg.h"
 #include "ai_retry.h"
 #include "ai_source.h"
 #include "ai_tensor_layout.h"
 #include "audit_export.h"
 #include "audit_maint.h"
 #include "backend_util.h"
+#include "cabinet_status.h"
+#include "cabinet_watch.h"
 #include "cfg_sync.h"
 #include "eventdecode.h"
 #include "facestore.h"
@@ -3427,6 +3430,198 @@ private slots:
             f.write(bigMp4);
         }
         QCOMPARE(mp4DurationMs(big), qint64(60000));
+    }
+
+    // ---------------- 2026-12-14 柜内异常：AI 任务表 / 子码流 / 取帧规格 ----------------
+    void aiCfgJobsAndCapture()
+    {
+        using namespace ai_cfg;
+
+        // ① 主码流 → 子码流：只认 `_stream=0`
+        const QString main =
+            QStringLiteral("rtsp://192.168.1.20:554/user=admin_password=tlJwpbo6"
+                           "_channel=0_stream=0&onvif=0.sdp?real_stream");
+        QCOMPARE(substreamUrl(main),
+                 QStringLiteral("rtsp://192.168.1.20:554/user=admin_password=tlJwpbo6"
+                                "_channel=0_stream=1&onvif=0.sdp?real_stream"));
+        QVERIFY(substreamUrl(QStringLiteral("rtsp://h/live")).isEmpty());          // 无 _stream=
+        QVERIFY(substreamUrl(QStringLiteral("rtsp://h/x_stream=1")).isEmpty());    // 已是子码流
+        QVERIFY(substreamUrl(QStringLiteral("rtsp://h/x_stream=")).isEmpty());     // 空档位
+        QVERIFY(substreamUrl(QString()).isEmpty());
+
+        // ② 缺省任务表 = 改造前行为（face/helmet 同源、柜内全关）
+        QHash<QString, QString> env;
+        env.insert(QStringLiteral("DDCJ_AI_SOURCE"), QStringLiteral("/dev/video0"));
+        const QVector<JobSpec> def = parseJobs(env);
+        QCOMPARE(def.size(), 4);
+        QVERIFY(def.at(0).enabled && def.at(1).enabled);
+        QCOMPARE(def.at(0).source, QStringLiteral("/dev/video0"));
+        QCOMPARE(def.at(1).source, QStringLiteral("/dev/video0"));
+        QVERIFY(!def.at(2).enabled && !def.at(3).enabled);
+        QVERIFY(!def.at(2).sub);            // 缺省不走子码流，行为不变
+
+        // ③ 显式配置：柜内两路走子码流，周期由 DDCJ_CABINET_SEC 决定
+        QHash<QString, QString> env3;
+        env3.insert(QStringLiteral("DDCJ_AI_JOBS"),
+                    QStringLiteral("face=/dev/video0,helmet=/dev/video0,"
+                                   "cabinet1=ipc1:sub,cabinet2=ipc2:sub"));
+        env3.insert(QStringLiteral("DDCJ_CABINET_SEC"), QStringLiteral("10"));
+        QStringList problems;
+        const QVector<JobSpec> j3 = parseJobs(env3, &problems);
+        QVERIFY(problems.isEmpty());
+        bool faceOn = false, cab1On = false, cab1Sub = false, cab2On = false;
+        int cab1Period = 0;
+        for (const JobSpec& j : j3) {
+            if (j.job == AiJob::Face)   faceOn = j.enabled;
+            if (j.job == AiJob::CabinetCh1) { cab1On = j.enabled; cab1Sub = j.sub;
+                                              cab1Period = j.periodMs; }
+            if (j.job == AiJob::CabinetCh2) cab2On = j.enabled;
+        }
+        QVERIFY(faceOn);
+        QVERIFY(cab1On && cab2On);
+        QVERIFY(cab1Sub);                    // `:sub` 后缀被识别
+        QCOMPARE(cab1Period, 10000);         // 10 s → 10000 ms
+
+        // ④ 周期下限保护：<5 s 夹到 5 s
+        QHash<QString, QString> envP;
+        envP.insert(QStringLiteral("DDCJ_AI_JOBS"), QStringLiteral("cabinet1=ipc1:sub"));
+        envP.insert(QStringLiteral("DDCJ_CABINET_SEC"), QStringLiteral("1"));
+        for (const JobSpec& j : parseJobs(envP))
+            if (j.job == AiJob::CabinetCh1) QCOMPARE(j.periodMs, 5000);
+
+        // ⑤ 非法条目：进 problems、不拖累其它条目、不抛错
+        QHash<QString, QString> env4;
+        env4.insert(QStringLiteral("DDCJ_AI_JOBS"),
+                    QStringLiteral("nope=x,face,cabinet1="));
+        QStringList p4;
+        const QVector<JobSpec> j4 = parseJobs(env4, &p4);
+        QCOMPARE(p4.size(), 3);
+        for (const JobSpec& j : j4) QVERIFY(!j.enabled);   // 显式配置里没写成功的都不启用
+
+        // ⑥ 取帧规格：不设 = 保持既有 640 宽行为
+        QHash<QString, QString> e;
+        const CaptureSpec s0 = parseCaptureSpec(e, 1);
+        QCOMPARE(s0.size, QSize(0, 0));
+        QVERIFY(s0.roi.isNull());
+
+        e.insert(QStringLiteral("DDCJ_AI_CAPTURE_W"), QStringLiteral("1280"));
+        e.insert(QStringLiteral("DDCJ_AI_CAPTURE_H"), QStringLiteral("720"));
+        QCOMPARE(parseCaptureSpec(e, 1).size, QSize(1280, 720));
+
+        e.insert(QStringLiteral("DDCJ_AI_ROI_CH1"), QStringLiteral("0.1,0.2,0.5,0.5"));
+        const QRectF roi = parseCaptureSpec(e, 1).roi;
+        QVERIFY(qAbs(roi.x() - 0.1) < 1e-6 && qAbs(roi.width() - 0.5) < 1e-6);
+        QVERIFY(parseCaptureSpec(e, 2).roi.isNull());      // 只对配置的通道生效
+
+        e.insert(QStringLiteral("DDCJ_AI_ROI_CH1"), QStringLiteral("0.8,0.9,0.5,0.5"));
+        const QRectF clamped = parseCaptureSpec(e, 1).roi;  // 越界要夹到 1.0
+        QVERIFY(qAbs(clamped.width() - 0.2) < 1e-6);
+        QVERIFY(qAbs(clamped.height() - 0.1) < 1e-6);
+
+        e.insert(QStringLiteral("DDCJ_AI_ROI_CH1"), QStringLiteral("bad"));
+        QVERIFY(parseCaptureSpec(e, 1).roi.isNull());
+    }
+
+    // ---------------- 2026-12-14 柜内异常粗筛（网格差分 + 防抖） ----------------
+    void cabinetWatchDiffAndJudge()
+    {
+        using namespace cabinet_watch;
+
+        auto makeGrid = [](float v) {
+            Grid g;
+            g.v = QVector<float>(g.cols * g.rows, v);
+            return g;
+        };
+
+        // ① 同图差分 = 0
+        Grid base = makeGrid(0.5f);
+        DiffResult same = compare(base, base);
+        QVERIFY(qAbs(same.changedRatio) < 1e-6);
+        QVERIFY(qAbs(same.globalShift) < 1e-6);
+        QCOMPARE(same.maxRegionCells, 0);
+        QVERIFY(same.regions.isEmpty());
+
+        // ② 局部强变化：相邻 2 格 +0.5 → 连通块 2 格、差值 0.5
+        Grid spot = base;
+        spot.v[0 * spot.cols + 0] = 1.0f;
+        spot.v[0 * spot.cols + 1] = 1.0f;
+        DiffResult d = compare(spot, base);
+        QCOMPARE(d.maxRegionCells, 2);
+        QVERIFY(d.maxRegionDiff > 0.4f);
+        QCOMPARE(d.regions.size(), 1);
+        QVERIFY(qAbs(d.regions.at(0).x()) < 1e-6);
+        QVERIFY(qAbs(d.regions.at(0).width() - 2.0 / base.cols) < 1e-6);
+
+        // ③ 判定：连续 streakNeed 次才报异常；上升沿要给出 alarmNow
+        JudgeState st;
+        JudgeCfg cfg;
+        bool alarm = false;
+        QCOMPARE(int(judge(st, d, cfg, 1000, &alarm)), int(Verdict::Unknown));  // 第 1 次攒计数
+        QVERIFY(!alarm);
+        // 攒计数期间要有可读原因（否则界面只显示"未知"，运维不知道在等什么）
+        QVERIFY(st.why.contains(QStringLiteral("累计确认")));
+        QCOMPARE(int(judge(st, d, cfg, 2000, &alarm)), int(Verdict::Abnormal));
+        QVERIFY(alarm);
+        // 冷却期内继续异常：不重复上报
+        QCOMPARE(int(judge(st, d, cfg, 3000, &alarm)), int(Verdict::Abnormal));
+        QVERIFY(!alarm);
+        // 冷却到期后仍在异常：再报一次（提醒值班，但不刷屏）
+        QCOMPARE(int(judge(st, d, cfg, 2000 + cfg.cooldownMs + 1, &alarm)),
+                 int(Verdict::Abnormal));
+        QVERIFY(alarm);
+
+        // ④ 恢复要连续 clearNeed 次平静
+        JudgeState st2;
+        st2.v = Verdict::Abnormal;
+        DiffResult quiet = compare(base, base);
+        QCOMPARE(int(judge(st2, quiet, cfg, 10)), int(Verdict::Abnormal));
+        QCOMPARE(int(judge(st2, quiet, cfg, 20)), int(Verdict::Abnormal));
+        QCOMPARE(int(judge(st2, quiet, cfg, 30)), int(Verdict::Ok));
+
+        // ⑤ 整体亮度平移（补光/曝光）→ 必须是"未知"，不能误报异常
+        Grid bright = makeGrid(0.5f + 0.3f);
+        DiffResult shift = compare(bright, base);
+        QVERIFY(shift.globalShift > cfg.shiftMax);
+        JudgeState st3;
+        QCOMPARE(int(judge(st3, shift, cfg, 100)), int(Verdict::Unknown));
+        QVERIFY(st3.why.contains(QStringLiteral("亮度")));
+
+        // ⑥ 非法网格（尺寸不一致）不产生假结论
+        Grid bad;
+        bad.cols = 8; bad.rows = 8; bad.v = QVector<float>(64, 0.0f);
+        DiffResult none = compare(bad, base);
+        QVERIFY(qAbs(none.changedRatio) < 1e-6);
+        QVERIFY(none.regions.isEmpty());
+    }
+
+    // ---------------- 2026-12-14 柜内位置信号自洽性 ----------------
+    void cabinetPositionAnomalies()
+    {
+        using namespace cabinet_status;
+
+        // ① 合位 + 分位 同时为真 → 必须报出来（辅助触点接错/粘连）
+        const QVector<Anomaly> a1 = anomalies(fromBits(true, true, false, false, false, false));
+        QCOMPARE(a1.size(), 1);
+        QCOMPARE(a1.at(0).code, QStringLiteral("pos_closed_and_open"));
+
+        // ② 接地 + 工作位 同时为真 → 手车/刀闸矛盾
+        const QVector<Anomaly> a2 = anomalies(fromBits(false, true, false, true, true, false));
+        QCOMPARE(a2.size(), 1);
+        QCOMPARE(a2.at(0).code, QStringLiteral("pos_earth_and_work"));
+
+        // ③ 正常单一位置不误报
+        QVERIFY(anomalies(fromBits(true, false, false, false, false, false)).isEmpty());
+        QVERIFY(anomalies(fromBits(false, true, false, false, false, true)).isEmpty());
+
+        // ④ 全 0 = "没读到"，不能当成"全都分位"，也不能报警
+        const Positions none = fromBits(false, false, false, false, false, false);
+        QVERIFY(!hasAnyKnown(none));
+        QVERIFY(anomalies(none).isEmpty());
+        QVERIFY(describe(none).contains(QStringLiteral("未知")));
+
+        // ⑤ 描述文案
+        QVERIFY(describe(fromBits(true, false, false, false, false, true))
+                    .contains(QStringLiteral("合位")));
     }
 
     // ---------------- 第二轮审计 K28 活动会话路径契约 ----------------

@@ -8,6 +8,7 @@
 #include "warm_scheduler.h"  // M12：引用/旧进程/重试的纯判据
 #include "frame_watch.h"     // K08/K39：帧龄与单调时钟
 #include "ai_source.h"       // K21：统一来源规范化入口
+#include "ai_cfg.h"          // ★ 2026-12-14：取帧规格（分辨率 / ROI）
 
 #include <QCoreApplication>
 #include <QDir>
@@ -88,7 +89,11 @@ QString tmpRoot()
 //   现改为 gst 管线里 `videocrop left=640 right=640`（见下），不依赖驱动状态；
 //   ISP 出全幅 1920×1080（1:1 像素，不缩放），裁完就是真中间 640×1080。
 
-static QImage captureViaGst(const QString &source)
+// ★ 2026-12-14：加 spec 入参 —— 之前 IPC 分支写死 `videoscale width=640`，
+//   于是"给 AI 主码流"其实没生效：1080p 的细节在进模型前就被抹掉了。
+//   柜内异常确认帧必须能按 ROI 裁切后再缩放（顺序：scale 到已知尺寸 → crop ROI，
+//   而不是先缩再裁），否则小目标（老鼠/手套）在模型里只剩十几像素。
+static QImage captureViaGst(const QString &source, const ai_cfg::CaptureSpec &spec)
 {
     const QString canonical = aiframe::canonicalAiSource(source);
     const QString gst = QStandardPaths::findExecutable(QStringLiteral("gst-launch-1.0"));
@@ -162,9 +167,47 @@ static QImage captureViaGst(const QString &source)
         args << QStringLiteral("video/x-raw,width=1920,height=1080")
              << QStringLiteral("!") << QStringLiteral("videocrop")
              << QStringLiteral("left=640") << QStringLiteral("right=640");
-    else
-        args << QStringLiteral("videoscale")
-             << QStringLiteral("!") << QStringLiteral("video/x-raw,width=640,pixel-aspect-ratio=1/1");
+    else {
+        const bool haveSize = spec.size.width() > 0 && spec.size.height() > 0;
+        if (haveSize) {
+            const int W = spec.size.width(), H = spec.size.height();
+            args << QStringLiteral("videoscale")
+                 << QStringLiteral("!")
+                 << QStringLiteral("video/x-raw,width=%1,height=%2,pixel-aspect-ratio=1/1")
+                        .arg(W).arg(H);
+            // ROI 在**已知像素尺寸**上换算成 videocrop 的四个边（归一化 → 像素）
+            if (spec.roi.isValid() && spec.roi.width() > 0.0 && spec.roi.height() > 0.0) {
+                const int l = qBound(0, qRound(spec.roi.x() * W), W - 1);
+                const int t = qBound(0, qRound(spec.roi.y() * H), H - 1);
+                const int cw = qBound(1, qRound(spec.roi.width() * W), W - l);
+                const int chh = qBound(1, qRound(spec.roi.height() * H), H - t);
+                const int r = qMax(0, W - (l + cw));
+                const int b = qMax(0, H - (t + chh));
+                if (r > 0 || b > 0) {
+                    args << QStringLiteral("!") << QStringLiteral("videocrop")
+                         << QStringLiteral("left=%1").arg(l)
+                         << QStringLiteral("right=%1").arg(r)
+                         << QStringLiteral("top=%1").arg(t)
+                         << QStringLiteral("bottom=%1").arg(b);
+                }
+            }
+        } else {
+            // 保持既有行为（640 宽 + PAR=1/1，实测能避免 1080p 被横向压扁）
+            args << QStringLiteral("videoscale")
+                 << QStringLiteral("!")
+                 << QStringLiteral("video/x-raw,width=640,pixel-aspect-ratio=1/1");
+            if (spec.roi.isValid()) {
+                static QMutex roiWarnMx;
+                static bool roiWarned = false;
+                QMutexLocker lk(&roiWarnMx);
+                if (!roiWarned) {
+                    roiWarned = true;
+                    qWarning() << "[AI] 配了 ROI 但没配 DDCJ_AI_CAPTURE_W/H，"
+                                  "无法换算像素 → 本轮忽略 ROI（按 640 宽取全幅）";
+                }
+            }
+        }
+    }
     args << QStringLiteral("!") << QStringLiteral("videoconvert")
          << QStringLiteral("!") << QStringLiteral("video/x-raw,format=RGB")
          << QStringLiteral("!") << QStringLiteral("jpegenc")
@@ -693,10 +736,11 @@ QString AiVision::warmStatus()
     return QString();
 }
 
-bool AiVision::hasReusableFrame()
+// ★ 2026-12-14：抽成按源的实现，供 hasReusableFrame()（旧入口）与
+//   hasReusableFrameFor(src)（柜内任务）共用 —— 两份拷贝迟早会分叉。
+static bool hasReusableFrameForImpl(const QString &canonicalSrc)
 {
-    // 与预热存储、取帧、旋转共用 canonical key；空源等价 ipc1。
-    const QString src = aiframe::canonicalAiSource(qEnvironmentVariable("DDCJ_AI_SOURCE"));
+    const QString src = aiframe::canonicalAiSource(canonicalSrc);
     // 本地图片：读盘是毫秒级，随便取
     if (aiframe::isLocalImagePath(src))
         return true;
@@ -717,12 +761,21 @@ bool AiVision::hasReusableFrame()
     return false;
 }
 
+bool AiVision::hasReusableFrame()
+{
+    // 与预热存储、取帧、旋转共用 canonical key；空源等价 ipc1。
+    return hasReusableFrameForImpl(qEnvironmentVariable("DDCJ_AI_SOURCE"));
+}
+
 // ★ G-071（2026-12-09）：allowCold=false 时只读"便宜"来源（本地图片 / 预热 jpg /
 //   预览内存帧），绝不启动 gst；allowCold=true 才允许冷抓（最长约 4 秒）。
-static QImage grabFrameImpl(bool allowCold, qint64* capturedAtMs)
+// ★ 2026-12-14：源与取帧规格改成**入参**（原来内部自读 DDCJ_AI_SOURCE），
+//   这样人脸/安全帽(MIPI) 与柜内异常(IPC) 才能各用各的源与分辨率。
+static QImage grabFrameImpl(const QString &rawSource, const ai_cfg::CaptureSpec &spec,
+                            bool allowCold, qint64* capturedAtMs)
 {
     if (capturedAtMs) *capturedAtMs = 0;
-    const QString src = aiframe::canonicalAiSource(qEnvironmentVariable("DDCJ_AI_SOURCE"));
+    const QString src = aiframe::canonicalAiSource(rawSource);
 
     // 本地图片：离线验模型用，不作为实时授权证据
     if (aiframe::isLocalImagePath(src))
@@ -763,7 +816,7 @@ static QImage grabFrameImpl(bool allowCold, qint64* capturedAtMs)
             // ② 没有任何预览实例 = 视频页已关（StackView.replace 会把页面销毁），
             //    这时摄像头那两路会话是空的，自己抓一帧不会挤掉谁。
             //    这条路是「人脸库录入 / 授权弹层在别的页面」时必须能走通的。
-            img = captureViaGst(url);
+            img = captureViaGst(url, spec);
         } else {
             return QImage();      // ★ G-071：快速路径不冷抓
         }
@@ -779,7 +832,7 @@ static QImage grabFrameImpl(bool allowCold, qint64* capturedAtMs)
             qWarning() << "[AI] 预热已占用该设备，本轮跳过冷抓，避免双 v4l2src";
             return QImage();
         }
-        img = captureViaGst(src);
+        img = captureViaGst(src, spec);
     } else {
         return QImage();          // ★ G-071：快速路径不冷抓
     }
@@ -799,9 +852,10 @@ static QImage grabFrameImpl(bool allowCold, qint64* capturedAtMs)
 
 namespace {
 // 取帧 + 刷新"最近一帧"缓存（认证弹层显示用）。两条路径共用一个收尾。
-QImage takeFrame(bool allowCold, qint64* capturedAtMs)
+QImage takeFrame(const QString& source, const ai_cfg::CaptureSpec& spec,
+                 bool allowCold, qint64* capturedAtMs)
 {
-    const QImage f = grabFrameImpl(allowCold, capturedAtMs);
+    const QImage f = grabFrameImpl(source, spec, allowCold, capturedAtMs);
     if (!f.isNull()) {
         QMutexLocker lk(&aiCtx().m_frameMx);
         aiCtx().m_lastFrame = f;
@@ -810,15 +864,59 @@ QImage takeFrame(bool allowCold, qint64* capturedAtMs)
 }
 }   // namespace
 
+// ------------------------------------------------------------------
+// 2026-12-14：按源 / 按规格的入口（柜内异常用）
+//   src 用 DDCJ_AI_SOURCE、spec 用默认(640 宽) —— 既有调用点行为不变。
+// ------------------------------------------------------------------
+QImage AiVision::grabFrameQuickForSource(const QString& source, const ai_cfg::CaptureSpec& spec)
+{
+    return takeFrame(source, spec, false, nullptr);
+}
+
+QImage AiVision::grabFrameForSource(const QString& source, const ai_cfg::CaptureSpec& spec,
+                                    bool allowCold, qint64* capturedAtMs)
+{
+    if (capturedAtMs) *capturedAtMs = 0;
+    if (!allowCold) return takeFrame(source, spec, false, capturedAtMs);
+    // 冷抓的主线程禁令与 grabFrameBlocking 完全一致：这里多一道，避免新调用点绕过。
+    const bool onMainThread =
+        (QThread::currentThread() == QCoreApplication::instance()->thread());
+    Q_ASSERT(!onMainThread);
+    if (onMainThread) {
+        qWarning() << "[AI] grabFrameForSource(allowCold=true) 在主线程被调用：已拒绝冷抓";
+        return takeFrame(source, spec, false, capturedAtMs);
+    }
+    return takeFrame(source, spec, true, capturedAtMs);
+}
+
+bool AiVision::hasReusableFrameFor(const QString& source)
+{
+    return hasReusableFrameForImpl(aiframe::canonicalAiSource(source));
+}
+
+QImage AiVision::lastFrameFor(const QString& source)
+{
+    // 与 lastFrame() 同口径：只给"最近一次成功取到的帧"，不做帧龄判定
+    Q_UNUSED(source);
+    QMutexLocker lk(&aiCtx().m_frameMx);
+    return aiCtx().m_lastFrame;
+}
+
 // ★ G-071（2026-12-09）：三个入口的语义边界：
 //   grabFrame()          —— 旧入口（兼容既有调用点）。等价 grabFrameBlocking()：
 //                           主线程上冷抓会被拒绝 + 告警，不会冻结事件循环。
 //   grabFrameQuick()     —— 只读便宜来源，绝不冷抓；主线程安全（定时器/取景用它）。
 //   grabFrameBlocking()  —— 允许冷抓（QProcess + 最长 4 秒）；**只能在非主线程调**。
+namespace {
+// 旧入口的"源 = 环境变量、规格 = 默认(640 宽)"薄壳口径，集中一处
+inline QString legacySource() { return qEnvironmentVariable("DDCJ_AI_SOURCE"); }
+}   // namespace
+
 QImage AiVision::grabFrameWithTime(qint64* capturedAtMs)
 {
     if (capturedAtMs) *capturedAtMs = 0;
-    if (hasReusableFrame()) return takeFrame(false, capturedAtMs);
+    const QString src = legacySource();
+    if (hasReusableFrameFor(src)) return takeFrame(src, ai_cfg::CaptureSpec(), false, capturedAtMs);
     return grabFrameBlocking(capturedAtMs);
 }
 
@@ -829,7 +927,7 @@ QImage AiVision::grabFrame()
 
 QImage AiVision::grabFrameQuick()
 {
-    return takeFrame(false, nullptr);
+    return takeFrame(legacySource(), ai_cfg::CaptureSpec(), false, nullptr);
 }
 
 QImage AiVision::grabFrameBlocking(qint64* capturedAtMs)
@@ -841,11 +939,11 @@ QImage AiVision::grabFrameBlocking(qint64* capturedAtMs)
         (QThread::currentThread() == QCoreApplication::instance()->thread());
     Q_ASSERT(!onMainThread);
     if (onMainThread) {
-        const QImage f = takeFrame(false, capturedAtMs);
+        const QImage f = takeFrame(legacySource(), ai_cfg::CaptureSpec(), false, capturedAtMs);
         // 只有"本来必须冷抓"才算误用。旧调用点 AiCameraView::tick 在预热首帧
         // 还没落盘时会走到这里（30Hz 一次），不能每次都告警 —— 真正拒绝冷抓时
         // 每 10 秒最多提示一次，避免把日志刷满。
-        if (f.isNull() && !hasReusableFrame()) {
+        if (f.isNull() && !hasReusableFrameFor(legacySource())) {
             static QMutex warnMx;
             static qint64 lastWarnMs = 0;
             const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -857,7 +955,7 @@ QImage AiVision::grabFrameBlocking(qint64* capturedAtMs)
         }
         return f;
     }
-    return takeFrame(true, capturedAtMs);
+    return takeFrame(legacySource(), ai_cfg::CaptureSpec(), true, capturedAtMs);
 }
 
 QImage AiVision::lastFrame()

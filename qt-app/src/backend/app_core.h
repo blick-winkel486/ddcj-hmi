@@ -174,6 +174,9 @@ private:
     // ★ G-049（2026-12-09）：可选硬件看门狗喂狗（DDCJ_WATCHDOG=1 且 /dev/watchdog 可写）。
     //   默认关闭；与 systemd WatchdogSec/sd_notify 方案二选一，避免双喂。
     void startHardwareWatchdog();
+    // ★ 2026-12-14：柜内位置信号自洽性检查（合位/分位矛盾这类）。
+    //   5 分钟节流：同一条矛盾只提示一次，别把提示条刷满。
+    void checkCabinetPositions();
     SwitchBoardModel*  m_model;
     ModbusManager*     m_modbus = nullptr;
     InferenceManager*  m_inference;
@@ -190,6 +193,7 @@ private:
     //   反而让"超时复位"兜底失效。
     QFile*             m_wdFile = nullptr;
     QTimer*            m_wdTimer = nullptr;
+    qint64             m_cabPosWarnAtMs = 0;   // 上次位置矛盾提示（单调毫秒）
     // 进程"活了多久"。装置可能几个月不重启，运行时长是判断"是不是刚崩过重启了"
     // 的唯一依据 —— 自检页上看到 3 分钟，就说明它崩过。
     QDateTime          m_born;             // 墙钟，仅用于展示

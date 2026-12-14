@@ -66,6 +66,9 @@ HEADERS += \
     ../src/backend/facestore.h \
     ../src/backend/media_logic.h \
     ../src/backend/media_pipeline.h \
+    ../src/backend/ai_cfg.h \
+    ../src/backend/cabinet_watch.h \
+    ../src/backend/cabinet_status.h \
     ../src/backend/write_state.h \
     ../src/backend/record_store.h \
     ../src/backend/optrace.h \

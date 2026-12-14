@@ -200,6 +200,10 @@ ApplicationWindow {
         //   不读原始 helmetNo —— 那个每 5 秒刷新，直接用会每 5 秒闪一次。
         if (AppCore.inference.helmetViolation)
             add("未戴安全帽 " + AppCore.inference.helmetNo + " 人", 0, "视频");
+        // ★ 2026-12-14：柜内异常（规则版粗筛）。2=异常才进顶栏；
+        //   1=正常、0=未知（未标定/光照变化/取帧失败）不刷顶栏，避免"未知"被当成告警。
+        if (AppCore.inference.cabinetState === 2)
+            add("柜内异常：" + AppCore.inference.cabinetInfo, 0, "视频");
         if (AppCore.model.stateKnown && ds.almFault === true) add("自检故障", 0, "运行自检");
         if (AppCore.model.controlReady === false && AppCore.model.stateKnown)
             add("控制异常：当前禁止、条件未知或数据不新鲜", 0, "总览");

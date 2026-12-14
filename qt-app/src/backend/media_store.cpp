@@ -9,6 +9,7 @@
 #include "media_files.h"
 #include "media_logic.h"
 #include "media_pipeline.h"   // ★ 2026-12-14：分段 location 含 %02d，只能拼接不能进 arg()
+#include "ai_cfg.h"           // ★ 2026-12-14：主→子码流推导（柜内异常取子码流）
 #include "rec_validity.h"    // ★ K29：录像/抽帧产物有效性判据（纯逻辑，可单测）
 #include "rec_session.h"     // ★ K28：活动会话路径契约（纯逻辑，可单测）
 #include "videoview.h"
@@ -329,6 +330,22 @@ QVariantList MediaStore::buildVideoChannels() const
 {
     const QString ipc1 = ipcSource(QStringLiteral("DDCJ_IPC1_URL"));
     const QString ipc2 = ipcSource(QStringLiteral("DDCJ_IPC2_URL"));
+    // ★ 2026-12-14：子码流地址。
+    //   来源优先级：DDCJ_IPCn_SUB_URL（/run/ddcj-ipc.env 或进程环境）→ 由主码流推导
+    //   （只把 `_stream=0` 换成 1）。推不出就留空 —— 柜内检测会回退主码流并告警，
+    //   不会静默降级。
+    QString sub1 = ipcSource(QStringLiteral("DDCJ_IPC1_SUB_URL"));
+    QString sub2 = ipcSource(QStringLiteral("DDCJ_IPC2_SUB_URL"));
+    if (sub1.isEmpty()) sub1 = ai_cfg::substreamUrl(ipc1);
+    if (sub2.isEmpty()) sub2 = ai_cfg::substreamUrl(ipc2);
+
+    // ★ 预览用哪一路：默认主码流（与改造前一致）；DDCJ_PREVIEW_SRC=sub 才切子码流。
+    //   ⚠ 录像**永远**用主码流（resolveChannelSource 读的是 rtsp 键），
+    //   所以这里另开一个 previewRtsp 键，不要动 rtsp。
+    const QString previewMode = qEnvironmentVariable("DDCJ_PREVIEW_SRC").trimmed().toLower();
+    const bool previewSub = (previewMode == QLatin1String("sub"));
+    const QString pv1 = (previewSub && !sub1.isEmpty()) ? sub1 : ipc1;
+    const QString pv2 = (previewSub && !sub2.isEmpty()) ? sub2 : ipc2;
     // ★ 2026-12-09 / 审计 G-020：板载 MIPI（v4l2）源，默认不启用 ——
     //   只有显式设 DDCJ_IPCn_DEV=/dev/videoN 才走 v4l2src。不配 = 完全保持原行为。
     //   ⚠ /dev/video0 被 AI（AiVision 预热/取帧）独占：v4l2 一般只允许单会话，
@@ -342,8 +359,12 @@ QVariantList MediaStore::buildVideoChannels() const
     const int rot2 = qEnvironmentVariableIntValue("DDCJ_IPC2_ROTATE");
     return QVariantList{
         QVariantMap{{"id",1},{"name","断路器室"},{"rtsp",ipc1},{"dev",ipc1Dev},
+                    {"subRtsp",sub1},{"previewRtsp",pv1},
+                    {"previewSrc", previewSub && !sub1.isEmpty() ? "子码流" : "主码流"},
                     {"online",!ipc1.isEmpty() || !ipc1Dev.isEmpty()},{"rec",false},{"rotate",rot1}},
         QVariantMap{{"id",2},{"name","电缆室"},  {"rtsp",ipc2},{"dev",ipc2Dev},
+                    {"subRtsp",sub2},{"previewRtsp",pv2},
+                    {"previewSrc", previewSub && !sub2.isEmpty() ? "子码流" : "主码流"},
                     {"online",!ipc2.isEmpty() || !ipc2Dev.isEmpty()},{"rec",false},{"rotate",rot2}}
     };
 }
@@ -355,7 +376,10 @@ QString MediaStore::fingerprintOf(const QVariantList& list)
         const QVariantMap m = v.toMap();
         fp += QString::number(m.value(QStringLiteral("id")).toInt()) + QLatin1Char(':')
             + m.value(QStringLiteral("rtsp")).toString() + QLatin1Char('|')
-            + m.value(QStringLiteral("dev")).toString() + QLatin1Char('\n');
+            + m.value(QStringLiteral("dev")).toString() + QLatin1Char('|')
+            // ★ 2026-12-14：子码流 / 预览源也要进指纹，否则改了配置热加载不生效
+            + m.value(QStringLiteral("subRtsp")).toString() + QLatin1Char('|')
+            + m.value(QStringLiteral("previewRtsp")).toString() + QLatin1Char('\n');
     }
     return fp;
 }

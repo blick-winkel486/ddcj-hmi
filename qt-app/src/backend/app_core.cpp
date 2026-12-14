@@ -15,6 +15,7 @@
 #include "optrace.h"       // 操作轨迹：一次操作的全链留痕
 #include "debug_hooks.h"   // G-033：自检时间轴/AI 自检/内存探针（独立编译单元）
 #include "frame_watch.h"   // K08：认证状态也使用单调时钟
+#include "cabinet_status.h" // ★ 2026-12-14：柜内位置信号自洽性（纯逻辑）
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -135,6 +136,39 @@ AppCore::AppCore(QObject* parent) : QObject(parent) {
                      m_subsys, &SubsystemModel::noteBatchSettled);
     QObject::connect(m_subsys, &SubsystemModel::userNotify, m_model,
                      [this](const QString& t, bool ok) { m_model->notify(t, ok); });
+
+    // ============================================================
+    // ★ 2026-12-14：柜内异常识别（Phase 1 规则版）的落地
+    //   推理层只负责"判"，这里负责"让人知道"：
+    //     ① 顶部提示条（现场第一时间能看到）
+    //     ② 审计落库（category=识别，事后可查"哪台柜子什么时候报过"）
+    //     ③ DDCJ_CABINET_REC=1 时顺带起 8 秒短录（默认关：不惊动现场存储）
+    // ============================================================
+    if (m_inference) {
+        QObject::connect(m_inference, &InferenceManager::cabinetAbnormal, m_model,
+                         [this](const QString& why) {
+            m_model->notify(QStringLiteral("柜内异常：%1").arg(why), false);
+            if (m_audit) {
+                AuditLog::Rec r;
+                r.category = QStringLiteral("识别");
+                r.action   = QStringLiteral("柜内异常");
+                r.target   = QStringLiteral("IPC");
+                r.val      = why;
+                r.result   = AuditLog::Ack;      // 识别结论不是"下发"，用 Ack 表示"已记录"
+                r.src      = QStringLiteral("ai");
+                m_audit->write(r);
+            }
+            if (qEnvironmentVariableIntValue("DDCJ_CABINET_REC") == 1 && m_subsys) {
+                const QVariantList chs = m_subsys->videoChannels();
+                for (const QVariant& v : chs)
+                    m_subsys->startEventRecord(v.toMap().value(QStringLiteral("id")).toInt(),
+                                               QStringLiteral("柜内异常"));
+            }
+        });
+    }
+    // 主板快照刷新时检查"位置信号自相矛盾"（合位+分位同时为真这类）
+    QObject::connect(m_model, &SwitchBoardModel::deviceStatusChanged, this,
+                     [this] { checkCabinetPositions(); });
     // 清记录类命令（线圈 8/9）下发后，屏侧那张列表要跟着清 —— 否则用户
     // 点完"清除事件记录"界面纹丝不动，会以为按钮坏了（2026-10-28 反馈）。
     QObject::connect(m_model, &SwitchBoardModel::logsCleared,
@@ -1492,4 +1526,50 @@ void AppCore::startAll() {
     });
     ts->start(2000);
     Q_UNUSED(ts); Q_UNUSED(th);
+}
+
+// ============================================================
+// ★ 2026-12-14：柜内位置信号自洽性（0x0100 开入位）
+// ------------------------------------------------------------
+// 老板问的"触点有没有合上"，在你们系统里已经有开关量（inClose/inOpen/
+// inTest/inWork/inEarth/inStore），所以这里**不猜画面**，只查信号自相矛盾：
+//   · 合位 + 分位 同时为真 → 辅助触点接错/粘连/点表语义不符
+//   · 接地 + 工作位、试验 + 工作位 → 手车/刀闸位置矛盾
+// 这类矛盾以前只是"两个灯都亮"，没人当故障看 —— 现在提示 + 落审计。
+// 判据文案里带"语义待确认"，因为 0x0100 各位的语义仍有 Q8 未回。
+// 5 分钟节流：同一条矛盾只提示一次，避免刷屏让人关掉提示条。
+// ============================================================
+void AppCore::checkCabinetPositions()
+{
+    if (!m_model) return;
+    const QVariantMap ds = m_model->deviceStatus();
+    const cabinet_status::Positions p = cabinet_status::fromBits(
+        ds.value(QStringLiteral("inClose")).toBool(),
+        ds.value(QStringLiteral("inOpen")).toBool(),
+        ds.value(QStringLiteral("inTest")).toBool(),
+        ds.value(QStringLiteral("inWork")).toBool(),
+        ds.value(QStringLiteral("inEarth")).toBool(),
+        ds.value(QStringLiteral("inStore")).toBool());
+
+    const QVector<cabinet_status::Anomaly> bad = cabinet_status::anomalies(p);
+    if (bad.isEmpty()) return;
+
+    const qint64 now = frame_watch::monotonicMs();
+    if (m_cabPosWarnAtMs > 0 && now - m_cabPosWarnAtMs < 5 * 60 * 1000) return;
+    m_cabPosWarnAtMs = now;
+
+    const cabinet_status::Anomaly a = bad.first();
+    m_model->notify(QStringLiteral("柜内位置信号异常：%1").arg(a.text), false);
+    if (m_audit) {
+        AuditLog::Rec r;
+        r.category = QStringLiteral("识别");
+        r.action   = QStringLiteral("位置信号矛盾");
+        r.target   = a.code;
+        r.val      = cabinet_status::describe(p);
+        r.result   = AuditLog::Ack;      // 只是"记录了这个矛盾"，不是下发结果
+        r.src      = QStringLiteral("modbus");
+        m_audit->write(r);
+    }
+    qWarning().noquote() << "[柜内] 位置信号矛盾:" << a.code << a.text
+                         << "当前=" << cabinet_status::describe(p);
 }

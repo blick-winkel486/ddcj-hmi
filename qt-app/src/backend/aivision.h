@@ -50,6 +50,8 @@
 #include <QVector>
 #include <QString>
 
+#include "ai_cfg.h"   // CaptureSpec：取帧分辨率 / ROI（柜内异常确认帧要用）
+
 class AiVision
 {
 public:
@@ -84,6 +86,18 @@ public:
     // 允许冷抓（起 gst，最长约 4 秒）——**只能在非主线程调用**，命名即警示。
     // 主线程调用会 Q_ASSERT（debug）+ 运行期拒绝（release，只取可复用帧）。
     static QImage grabFrameBlocking(qint64* capturedAtMs = nullptr);
+
+    // ★ 2026-12-14：按**指定来源 + 取帧规格**取帧（柜内异常用）。
+    //   上面那些入口是"源=DDCJ_AI_SOURCE、规格=默认(640 宽)"的薄壳，
+    //   既有调用点不用改；新代码（多任务）走这四个。
+    //   spec.size=(0,0) 时保持既有 640 宽行为；spec.roi 需要 spec.size 才能安全换算像素。
+    static QImage grabFrameQuickForSource(const QString& source,
+                                          const ai_cfg::CaptureSpec& spec = ai_cfg::CaptureSpec());
+    // allowCold=false 等价"只读便宜来源"；true 时**只能在非主线程调**（同 grabFrameBlocking）
+    static QImage grabFrameForSource(const QString& source, const ai_cfg::CaptureSpec& spec,
+                                     bool allowCold, qint64* capturedAtMs = nullptr);
+    static bool   hasReusableFrameFor(const QString& source);
+    static QImage lastFrameFor(const QString& source);
 
     // ★ 2026-11-02：最近一次真正取到的画面（给认证弹层显示"摄像头看到的是什么"）。
     //   起因：弹层中央原来只有个方块+符号，用户根本不知道摄像头对着哪、
