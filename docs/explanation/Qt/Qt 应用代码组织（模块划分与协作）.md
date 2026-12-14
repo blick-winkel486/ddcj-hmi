@@ -167,7 +167,7 @@ qt-app/
 | 模块 | 文件 | 行数 | 干什么 | 关键约束 |
 |---|---|---|---|---|
 | `VideoView` | videoview.h/.cpp | 136 / 497 | 自己画视频：appsink → QImage → QQuickPaintedItem | 板上没有 qmlglsink，所以不用 VideoOutput；没接 IPC 时走彩条并**在界面标出来** |
-| `AiVision` | aivision.h/.cpp | 122 / 1122 | 取帧 + 人脸检测（RKNN） | 优先复用预览那一帧，不新开 RTSP 会话（这颗 IPC 只给两路）；换 MIPI 只改 `grabFrame()` |
+| `AiVision` | aivision.h/.cpp | 122 / 1122 | 取帧 + 人脸检测（RKNN） | 优先复用预览那一帧，不新开 RTSP 会话（省一路解码；相机允许多路并发，见 `reference/板端环境与外设接入基线.md` §14）；换 MIPI 只改 `grabFrame()` |
 | `InferenceManager` | inference_manager.h/.cpp | 117 / 240 | 推理线程 / 模型加载 / sim 标记 | 跑在独立线程 `ai-infer`；比对查库必须回主线程；没模型如实标 sim |
 
 ## 3.7 契约与工具（3 个纯头文件）

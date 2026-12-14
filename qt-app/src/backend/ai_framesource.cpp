@@ -297,7 +297,8 @@ bool startWarmPipe(const QString& src, int fps)
         return false;
     }
 
-    // 视频页正在预览时不要开预热：那会变成第三路会话，把预览挤掉
+    // 视频页正在预览时不要开预热：多一路就多一份解码开销，而且没必要 —— 预览帧就在手边。
+    // （2026-12-14 实测更正：相机允许多路并发，"开第三路会把预览挤掉"的旧结论已否）
     if (!url.isEmpty() && VideoView::isPreviewing(url)) return false;
 
     // ★ 2026-12-11：不再预置 S_CROP（会被启动过程冲掉，见 captureViaGst 上方说明）。
@@ -752,7 +753,7 @@ static QImage grabFrameImpl(bool allowCold, qint64* capturedAtMs)
             const auto reusable = VideoView::reusableFrameForSource(url, capturedAtMs);
             if (reusable.second) img = reusable.first;
             // ★ K27：有预览实例但无帧/帧已超龄 → 直接返回空，绝不把旧帧送去推理，
-            //   也绝不另开第三路 RTSP 挤掉操作员正在看的画面。
+            //   也绝不为此另开一路 RTSP（多一路解码，且抓到的未必是眼前这一帧）。
             if (img.isNull()) {
                 qWarning() << "[AI] 预览帧缺失或已超龄，本轮停用旧帧:"
                            << LogSys::sanitizeUrl(url);
@@ -872,4 +873,3 @@ QImage AiVision::lastFrame()
     QMutexLocker lk(&aiCtx().m_frameMx);
     return aiCtx().m_lastFrame;
 }
-

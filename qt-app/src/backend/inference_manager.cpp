@@ -417,8 +417,9 @@ void InferenceManager::start()
     //   恒假、5 秒定时器永远空转，弹层一关就彻底没数据。2 fps 够 5 秒一检（比 15 fps 省
     //   得多）；人脸弹层打开时按引用计数升到 15 fps（见 aivision.h startWarm/stopWarm）。
     const QString src = qEnvironmentVariable("DDCJ_AI_SOURCE").trimmed();
-    // ★ 只对板载摄像头常驻：IPC 源不能常驻 —— 视频页一开就是主/子两路，AI 再起一路会
-    //   把预览挤掉（实测这颗 IPC 只给两路）。IPC 场景保持原行为：有帧才检测。
+    // ★ 只对板载摄像头常驻：IPC 源不常驻 —— 常驻等于长期多占一路解码 + 带宽/内存，
+    //   视频页并发预览与录像时没有余量可用（2026-12-14 实测：相机允许多路并发，
+    //   旧结论"这颗 IPC 只给两路"已否）。IPC 场景保持原行为：有帧才检测。
     if (!src.startsWith(QLatin1String("/dev/video"))) {
         qInfo() << "[安全帽] 取帧源不是板载摄像头（" << (src.isEmpty() ? QStringLiteral("默认 ipc1") : src)
                 << "），不常驻取帧 —— 检测只在人脸弹层/视频页有帧时进行";
