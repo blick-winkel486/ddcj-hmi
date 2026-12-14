@@ -48,6 +48,7 @@
 | Qt 界面 / 后端 | [`guides/Qt应用索引.md`](guides/Qt%E5%BA%94%E7%94%A8%E7%B4%A2%E5%BC%95.md) |
 | 连板调试 / 两根 USB 线 / 交叉编译部署 | [`how-to/开发调试连接.md`](how-to/%E5%BC%80%E5%8F%91%E8%B0%83%E8%AF%95%E8%BF%9E%E6%8E%A5.md) |
 | 避坑 / 为什么这么判断（AI 工作记忆萃取） | [`explanation/经验/`](explanation/%E7%BB%8F%E9%AA%8C/)：[调试](explanation/%E7%BB%8F%E9%AA%8C/%E8%B0%83%E8%AF%95%E7%BB%8F%E9%AA%8C%E9%9B%86.md) · [环境工具链](explanation/%E7%BB%8F%E9%AA%8C/%E7%8E%AF%E5%A2%83%E4%B8%8E%E5%B7%A5%E5%85%B7%E9%93%BE%E7%BB%8F%E9%AA%8C.md) · [认知纪律](explanation/%E7%BB%8F%E9%AA%8C/%E8%AE%A4%E7%9F%A5%E4%B8%8E%E7%BA%AA%E5%BE%8B.md) |
+| 柜内异常识别：接下来怎么走 / 有哪些坑 | [`explanation/柜内异常识别_路线图与注意点.md`](explanation/%E6%9F%9C%E5%86%85%E5%BC%82%E5%B8%B8%E8%AF%86%E5%88%AB_%E8%B7%AF%E7%BA%BF%E5%9B%BE%E4%B8%8E%E6%B3%A8%E6%84%8F%E7%82%B9.md)（P2/P3 规划、样本与验收、五类注意点）；现行口径在 [`reference/板端环境与外设接入基线.md`](reference/%E6%9D%BF%E7%AB%AF%E7%8E%AF%E5%A2%83%E4%B8%8E%E5%A4%96%E8%AE%BE%E6%8E%A5%E5%85%A5%E5%9F%BA%E7%BA%BF.md) §15 |
 | 真板调试 | [`reference/板端环境与外设接入基线.md`](reference/%E6%9D%BF%E7%AB%AF%E7%8E%AF%E5%A2%83%E4%B8%8E%E5%A4%96%E8%AE%BE%E6%8E%A5%E5%85%A5%E5%9F%BA%E7%BA%BF.md) + [`how-to/镜像制作.md`](how-to/%E9%95%9C%E5%83%8F%E5%88%B6%E4%BD%9C.md)；具体排查过程在 [`history/真板/`](history/真板/) |
 | 审计修复状态 | [`history/审计/第二轮/00_审计总报告.md`](history/%E5%AE%A1%E8%AE%A1/%E7%AC%AC%E4%BA%8C%E8%BD%AE/00_%E5%AE%A1%E8%AE%A1%E6%80%BB%E6%8A%A5%E5%91%8A.md) 开头「当前统计」；**正文为冻结基线，注意文末更正注** |
 | 引用实测数字 | 先读 [`explanation/三块板区分.md`](explanation/%E4%B8%89%E5%9D%97%E6%9D%BF%E5%8C%BA%E5%88%86.md)，标明载体 |
@@ -68,6 +69,6 @@
 
 按目录浏览即可： [`reference/`](reference/) · [`how-to/`](how-to/) · [`guides/`](guides/) · [`explanation/`](explanation/) · [`status/`](status/) · [`decisions/`](decisions/) · [`history/`](history/) · [`tools/`](tools/)。
 
-> 共 **76 篇**（原 53 篇项目文档 + 16 篇审计文档 + 文档体系说明 + 4 篇经验/连板文档 + 关键事实与口径 + 被推翻结论对照），全部纳入本结构；篇数以磁盘为准。
+> 共 **77 篇**（原 53 篇项目文档 + 16 篇审计文档 + 文档体系说明 + 4 篇经验/连板文档 + 关键事实与口径 + 被推翻结论对照 + 柜内异常识别路线图），全部纳入本结构；篇数以磁盘为准。
 > **AGENTS.md 只留规则 + 指针**，事实正文在 `reference/关键事实与口径.md`，状态在 `status/项目现状.md`。
 > `explanation/经验/` 三篇是从两个 AI 工作记忆（`.workbuddy/memory/`）萃取的调试/环境工具链/认知纪律经验，是 docs 里原本缺失的隐性知识。
