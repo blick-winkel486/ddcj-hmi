@@ -34,6 +34,7 @@ class AiCameraView : public QQuickPaintedItem
 
 public:
     explicit AiCameraView(QQuickItem *parent = nullptr);
+    ~AiCameraView() override;
 
     bool    live() const { return m_live; }
     int     fps() const { return m_fps; }
@@ -54,6 +55,11 @@ signals:
 
 private:
     void tick();
+    // ★ 2026-12-14：取景自己申请/释放预热流引用（8 fps 档）。
+    //   原来靠弹层 onOpened 调 faceWarmStart()，但板上实测弹层打开后预热流仍是
+    //   2 fps（日志里没有 8 fps 请求）—— 取景只有 1~3 帧/秒，观感就是"卡"。
+    //   让"需要画面的组件"自己表达需求，比依赖某个弹层有没有记得调更可靠。
+    void updateWarm();
 
     QTimer  m_tick;      // 33 ms 取帧
     QTimer  m_sec;       // 1 s 结算 fps
@@ -64,6 +70,15 @@ private:
     int     m_frames  = 0;
     int     m_rotate  = 0;
     QString m_status  = QStringLiteral("等待摄像头画面");
+    // ★ 2026-12-14：取景性能统计（DDCJ_PREVIEW_STATS=1 才打日志）。
+    //   现场反馈"取景卡"，但卡在"帧率不够"还是"主线程被解码拖住"是两回事，
+    //   先量再改 —— 每秒输出一次 ticks/null/单次耗时。
+    bool    m_stats   = false;
+    int     m_ticks   = 0;
+    int     m_nulls   = 0;
+    qint64  m_workSumMs = 0;
+    qint64  m_workMaxMs = 0;
+    quint64 m_warmHandle = 0;   // 预热流引用句柄（可见时持有，隐藏时释放）
 };
 
 #endif // AICAMERAVIEW_H

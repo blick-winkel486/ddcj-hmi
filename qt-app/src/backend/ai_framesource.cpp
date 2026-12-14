@@ -291,11 +291,45 @@ namespace {
 
 QPointer<QProcess> g_warmRetiring; // 已 kill、等待 finished 的旧进程（仅主线程）
 bool startWarmPipe(const QString& src, int fps);
+void stopWarmPipe();               // 定义在下方；fd 护栏要主动重启时用
 
 // M12：请求与进程分离。wanted 由引用数决定，retiring 记录已 kill 但尚未 finished 的进程。
 // 调用方只在主线程执行；内部锁不跨 gst/QProcess 调用持有。
 bool startWarmRequested()
 {
+    // ★ 2026-12-14：**fd 泄漏护栏**。
+    //   `multifilesink` 每写一帧泄漏一个 fd（板上实测：8 fps 时约每秒 8 个，
+    //   54 → 295 只用了 27 秒）。到进程 fd 上限（1024）就报
+    //   「打开的文件过多」退出，预热流崩溃重启 —— 现场表现是"取景每隔一两分钟
+    //   卡死几秒"。这里在 3 秒一次的健康定时器里量 fd，超阈值主动重启，
+    //   把"崩溃"换成"可控重启"（重启期间取景保持上一帧，用户只看到一次轻顿）。
+    //   根治是把落盘/读回改成进程内 appsink（不经文件），已记入待办。
+    {
+        // 与 startWarmPipe 里的 ulimit -n 8192 配套：留出余量，别贴着上限重启
+        constexpr int kMaxWarmFds = 7000;
+        QProcess* warm = nullptr;
+        bool active = false;
+        {
+            QMutexLocker lk(&aiCtx().m_stateMx);
+            warm = aiCtx().m_warm;
+            active = aiCtx().m_warmActive;
+        }
+        if (warm && active) {
+            const qint64 pid = warm->processId();
+            if (pid > 0) {
+                const int fds = QDir(QStringLiteral("/proc/%1/fd").arg(pid))
+                                    .entryList(QDir::NoDotAndDotDot | QDir::AllEntries).size();
+                if (fds > kMaxWarmFds) {
+                    qWarning().noquote()
+                        << QStringLiteral("[AI] 预热流 fd 已到 %1（上限护栏 %2），主动重启以免 EMFILE 崩溃")
+                               .arg(fds).arg(kMaxWarmFds);
+                    stopWarmPipe();
+                    return false;   // 下一次健康 tick 会按引用重新拉起
+                }
+            }
+        }
+    }
+
     int fps = 0;
     QString src;
     {
@@ -406,7 +440,18 @@ bool startWarmPipe(const QString& src, int fps)
         p->setProperty("aiLogTail", warm_schedule::appendLogTail(
             p->property("aiLogTail").toByteArray(), p->readAll()));
     });
-    p->start(gst, pipe.split(QLatin1Char(' '), Qt::SkipEmptyParts));
+    // ★ 2026-12-14：multifilesink 每写一帧漏一个 fd（实测 8 fps ≈ 8 个/秒），
+    //   默认 1024 上限在 8 fps 下约 2 分钟就 EMFILE 退出 → 取景周期性卡死几秒。
+    //   这里用 `sh -c 'ulimit -n 8192; exec "$@"'` 抬高子进程上限（不动父进程，
+    //   也不改系统级限制），配合 startWarmRequested() 的 fd 护栏，
+    //   把"崩溃重启"间隔从 ~2 分钟拉到 ~15 分钟。
+    //   根治是把落盘/读回换成进程内 appsink（不经文件），已记入待办。
+    QStringList gstArgs = pipe.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QStringList shArgs{QStringLiteral("-c"),
+                       QStringLiteral("ulimit -n 8192 2>/dev/null; exec \"$@\""),
+                       QStringLiteral("sh"), gst};
+    shArgs += gstArgs;
+    p->start(QStringLiteral("/bin/sh"), shArgs);
 
     {
         QMutexLocker lk(&aiCtx().m_stateMx);

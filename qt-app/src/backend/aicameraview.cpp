@@ -3,11 +3,21 @@
 #include "frame_watch.h"
 
 #include <QPainter>
+#include <QDebug>
+#include <QElapsedTimer>
 #include <QTransform>
+
+namespace {
+// 与 FaceService 同档：8 fps 是"顺"与"曝光不被压太短"的折中（见 face_service.cpp 注释）
+constexpr int kPreviewWarmFps = 8;
+}
 
 AiCameraView::AiCameraView(QQuickItem *parent) : QQuickPaintedItem(parent)
 {
     setFlag(QQuickItem::ItemHasContents, true);
+    m_stats = qEnvironmentVariableIntValue("DDCJ_PREVIEW_STATS") == 1;
+    connect(this, &QQuickItem::visibleChanged, this, [this] { updateWarm(); });
+    updateWarm();
 
     // 取景刷新与预热流帧率对齐（15fps → 66ms）；无新帧时 tick 会直接 return，不空转重绘
     m_tick.setInterval(66);
@@ -19,8 +29,39 @@ AiCameraView::AiCameraView(QQuickItem *parent) : QQuickPaintedItem(parent)
         m_fps = m_frames;
         m_frames = 0;
         emit fpsChanged();
+        // ★ 2026-12-14：取景统计（仅供诊断，DDCJ_PREVIEW_STATS=1 才开）
+        if (m_stats && isVisible()) {
+            qInfo().noquote()
+                << QStringLiteral("[取景统计] fps=%1 ticks=%2 null=%3 单次均=%4ms 最大=%5ms 帧尺寸=%6x%7")
+                       .arg(m_fps).arg(m_ticks).arg(m_nulls)
+                       .arg(m_ticks > 0 ? m_workSumMs / m_ticks : 0)
+                       .arg(m_workMaxMs)
+                       .arg(m_frame.width()).arg(m_frame.height());
+        }
+        m_ticks = 0; m_nulls = 0; m_workSumMs = 0; m_workMaxMs = 0;
     });
     m_sec.start();
+}
+
+AiCameraView::~AiCameraView()
+{
+    // 组件销毁也要把引用还回去，否则预热流会一直跑在 8 fps（设备/CPU 白占）
+    if (m_warmHandle) AiVision::stopWarmHandle(m_warmHandle);
+}
+
+void AiCameraView::updateWarm()
+{
+    const QString src = qEnvironmentVariable("DDCJ_AI_SOURCE");
+    if (isVisible()) {
+        if (m_warmHandle == 0) {
+            m_warmHandle = AiVision::startWarmHandle(src, kPreviewWarmFps);
+            qInfo() << "[取景] 预览可见 → 申请预热流" << kPreviewWarmFps << "fps，句柄=" << m_warmHandle;
+        }
+    } else if (m_warmHandle) {
+        AiVision::stopWarmHandle(m_warmHandle);
+        m_warmHandle = 0;
+        qInfo() << "[取景] 预览隐藏 → 释放预热流引用";
+    }
 }
 
 void AiCameraView::setRotate(int deg)
@@ -50,11 +91,20 @@ void AiCameraView::tick()
     // ★ 2026-12-14：取景按**显示尺寸**取帧（原来按 640×1080 全尺寸解码 + 旋转，
     //   8 fps 下单帧约 26 ms 全压在 GUI 线程，现场就是"取景框卡卡的"）。
     //   取 2 倍显示宽度即可（160 宽的框 → 320），够清晰又不浪费。
+    QElapsedTimer et;
+    if (m_stats) et.start();
+    ++m_ticks;
+
     const int maxW = qMax(160, int(width() * 2));
     QImage f = AiVision::grabPreviewFrameForSource(
         qEnvironmentVariable("DDCJ_AI_SOURCE"), maxW);
     if (f.isNull())
         f = AiVision::lastFrame();      // 预热没在跑时退回最近一帧（可能仍是全尺寸）
+    if (m_stats) {
+        const qint64 ms = et.elapsed();
+        m_workSumMs += ms;
+        m_workMaxMs = qMax(m_workMaxMs, ms);
+    }
 
     // K27：取景层先按单调帧龄过期，再决定是否采用新图。
     //   重复 cacheKey 只表示"同一张图"，不能刷新最后新帧时间；空帧也不能保留旧图。
@@ -74,6 +124,7 @@ void AiCameraView::tick()
     }
 
     if (f.isNull()) {
+        if (m_stats) ++m_nulls;
         // ★ 瞬时读不到新帧（预热流重启、读到半截 jpg）不再清空画面：
         //   原来一次失败就撤图 + 置"等待摄像头画面"，取景框会反复闪黑，
         //   观感就是严重掉帧。撤图交给上面的 3 秒帧龄兜底 —— 帧龄没超就保持
