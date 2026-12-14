@@ -1,0 +1,11 @@
+[Unit]
+Description=Mount USB partitions inserted before udev rule was active
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for d in /dev/sd[a-z][0-9]; do [ -b "$d" ] && /usr/local/bin/usb-mount.sh "$d"; done'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

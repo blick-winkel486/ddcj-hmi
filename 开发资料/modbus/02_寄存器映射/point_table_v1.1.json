@@ -1,0 +1,574 @@
+{
+  "source": "/mnt/d/it/实习/电卫士/开发资料/modbus/04_部署/../../../qt-app/src/backend/backend.h",
+  "schema": 1,
+  "points": [
+    {
+      "name": "MODULE_ADDR",
+      "addr": 0,
+      "hex": "0x0000",
+      "comment": "模块地址 1~247 默认 1",
+      "kind": "reg"
+    },
+    {
+      "name": "BAUD_RATE",
+      "addr": 1,
+      "hex": "0x0001",
+      "comment": "对外 RS485 波特率，默认 9600（屏侧链路固定 115200）",
+      "kind": "reg"
+    },
+    {
+      "name": "WIRELESS_ALM",
+      "addr": 2,
+      "hex": "0x0002",
+      "comment": "无线测温告警值 ÷10℃，默认 600(60.0)，12 点共用",
+      "kind": "reg"
+    },
+    {
+      "name": "ENV_TEMP_ALM",
+      "addr": 3,
+      "hex": "0x0003",
+      "comment": "环境温度告警值 ÷10℃，默认 600(60.0)",
+      "kind": "reg"
+    },
+    {
+      "name": "ENV_HUM_ALM",
+      "addr": 4,
+      "hex": "0x0004",
+      "comment": "环境湿度告警值 ÷10%RH，默认 900(90.0)",
+      "kind": "reg"
+    },
+    {
+      "name": "HEAT1_T_START",
+      "addr": 5,
+      "hex": "0x0005",
+      "comment": "加热1 温控启动 ÷10℃ 默认 50",
+      "kind": "reg"
+    },
+    {
+      "name": "HEAT1_T_STOP",
+      "addr": 6,
+      "hex": "0x0006",
+      "comment": "加热1 温控停止 ÷10℃ 默认 150",
+      "kind": "reg"
+    },
+    {
+      "name": "HEAT1_H_START",
+      "addr": 7,
+      "hex": "0x0007",
+      "comment": "加热1 湿控启动 ÷10%RH 默认 800",
+      "kind": "reg"
+    },
+    {
+      "name": "HEAT1_H_STOP",
+      "addr": 8,
+      "hex": "0x0008",
+      "comment": "加热1 湿控停止 ÷10%RH 默认 500",
+      "kind": "reg"
+    },
+    {
+      "name": "HEAT2_T_START",
+      "addr": 9,
+      "hex": "0x0009",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "HEAT2_T_STOP",
+      "addr": 10,
+      "hex": "0x000A",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "HEAT2_H_START",
+      "addr": 11,
+      "hex": "0x000B",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "HEAT2_H_STOP",
+      "addr": 12,
+      "hex": "0x000C",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "SET_YEAR",
+      "addr": 13,
+      "hex": "0x000D",
+      "comment": "时间设置—年（写后同步 DS1302）",
+      "kind": "reg"
+    },
+    {
+      "name": "SET_MONTH",
+      "addr": 14,
+      "hex": "0x000E",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "SET_DAY",
+      "addr": 15,
+      "hex": "0x000F",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "SET_HOUR",
+      "addr": 16,
+      "hex": "0x0010",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "SET_MINUTE",
+      "addr": 17,
+      "hex": "0x0011",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "SET_SECOND",
+      "addr": 18,
+      "hex": "0x0012",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "SMOKE_ALM",
+      "addr": 19,
+      "hex": "0x0013",
+      "comment": "烟感告警值 ppm，默认 900（接口2=烟感有效）",
+      "kind": "reg"
+    },
+    {
+      "name": "AA_ALM",
+      "addr": 20,
+      "hex": "0x0014",
+      "comment": "局放超声波告警 dBμV，默认 30",
+      "kind": "reg"
+    },
+    {
+      "name": "TEV_ALM",
+      "addr": 21,
+      "hex": "0x0015",
+      "comment": "局放地电波告警 dBmV，默认 30",
+      "kind": "reg"
+    },
+    {
+      "name": "UHF_ALM",
+      "addr": 22,
+      "hex": "0x0016",
+      "comment": "局放特高频告警 dBm，默认 -30（有符号）",
+      "kind": "reg"
+    },
+    {
+      "name": "FIRE_ALM",
+      "addr": 23,
+      "hex": "0x0017",
+      "comment": "弧光告警值，默认 500（接口2=弧光有效）",
+      "kind": "reg"
+    },
+    {
+      "name": "MODE_SET",
+      "addr": 24,
+      "hex": "0x0018",
+      "comment": ".0加热1 .1加热2 .2除湿 .3排风；1=自动 0=手动",
+      "kind": "reg"
+    },
+    {
+      "name": "SENSOR2_TYPE",
+      "addr": 25,
+      "hex": "0x0019",
+      "comment": "0不用/1弧光/2烟感/3机械特性，默认 1",
+      "kind": "reg"
+    },
+    {
+      "name": "EVENT_CLR",
+      "addr": 28,
+      "hex": "0x001C",
+      "comment": "低字节写 0x10 清事件",
+      "kind": "reg"
+    },
+    {
+      "name": "DEVICE_RST",
+      "addr": 29,
+      "hex": "0x001D",
+      "comment": "低字节写 0x10 装置复归",
+      "kind": "reg"
+    },
+    {
+      "name": "WIRELESS_A1_H",
+      "addr": 30,
+      "hex": "0x001E",
+      "comment": "12 点地址配对起始（A1高 … C4低 共 24 字，到 0x0035）",
+      "kind": "reg"
+    },
+    {
+      "name": "VOICE_CTRL",
+      "addr": 54,
+      "hex": "0x0036",
+      "comment": "语音控制位域（MCU 执行后自动清 0）",
+      "kind": "reg"
+    },
+    {
+      "name": "CTRL_IF_SW",
+      "addr": 55,
+      "hex": "0x0037",
+      "comment": ".0 进入控制界面 / .1 退出控制界面",
+      "kind": "reg"
+    },
+    {
+      "name": "BACKLIGHT_SET",
+      "addr": 56,
+      "hex": "0x0038",
+      "comment": "背光延时关闭 min，0~60，默认 5，0=常亮",
+      "kind": "reg"
+    },
+    {
+      "name": "ADMIN_CODE",
+      "addr": 57,
+      "hex": "0x0039",
+      "comment": "管理员密码 1~9999，默认 1234",
+      "kind": "reg"
+    },
+    {
+      "name": "SOFT_VER",
+      "addr": 58,
+      "hex": "0x003A",
+      "comment": "软件版本 一位小数（11 → V1.1）",
+      "kind": "reg"
+    },
+    {
+      "name": "FLASH_INIT",
+      "addr": 59,
+      "hex": "0x003B",
+      "comment": "★禁止写入",
+      "kind": "reg"
+    },
+    {
+      "name": "SW1_STATE",
+      "addr": 256,
+      "hex": "0x0100",
+      "comment": "开入直读 + .7 高压带电合成位",
+      "kind": "reg"
+    },
+    {
+      "name": "ALARM1",
+      "addr": 257,
+      "hex": "0x0101",
+      "comment": ".15故障 .14总告警 .13局放 .12弧光 .10烟感",
+      "kind": "reg"
+    },
+    {
+      "name": "ALARM2",
+      "addr": 258,
+      "hex": "0x0102",
+      "comment": ".15湿度2 .14温度2 .13湿度1 .12温度1；.0~.11 无线测温 12 点告警",
+      "kind": "reg"
+    },
+    {
+      "name": "RELAY_STATE",
+      "addr": 259,
+      "hex": "0x0103",
+      "comment": ".0加热1 .1加热2 .2排风 .3除湿 .4照明 .5告警 .6闭锁状态 .7闭锁动作",
+      "kind": "reg"
+    },
+    {
+      "name": "LISTING_STATE",
+      "addr": 260,
+      "hex": "0x0104",
+      "comment": "0停电 1送电 2已接地 3禁止合闸有人操作 4未知",
+      "kind": "reg"
+    },
+    {
+      "name": "EVENT_NUM",
+      "addr": 261,
+      "hex": "0x0105",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "PERIPH_STAT",
+      "addr": 262,
+      "hex": "0x0106",
+      "comment": ".1无线测温 .2温湿度1 .3温湿度2 .4弧光 .5局放 .6烟感 .9触摸屏 .10语音 .11语音唤醒 .15人体感应",
+      "kind": "reg"
+    },
+    {
+      "name": "TEMP1",
+      "addr": 263,
+      "hex": "0x0107",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "HUM1",
+      "addr": 264,
+      "hex": "0x0108",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "TEMP2",
+      "addr": 265,
+      "hex": "0x0109",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "HUM2",
+      "addr": 266,
+      "hex": "0x010A",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "T_A1",
+      "addr": 267,
+      "hex": "0x010B",
+      "comment": "12 点无线测温起点（A1,B1,C1,A2,B2,C2,A3,B3,C3,A4,B4,C4）",
+      "kind": "reg"
+    },
+    {
+      "name": "AA_NUM",
+      "addr": 279,
+      "hex": "0x0117",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "AA_AMP",
+      "addr": 280,
+      "hex": "0x0118",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "AA_MEAN",
+      "addr": 281,
+      "hex": "0x0119",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "AA_ALARM",
+      "addr": 282,
+      "hex": "0x011A",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "TEV_NUM",
+      "addr": 283,
+      "hex": "0x011B",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "TEV_AMP",
+      "addr": 284,
+      "hex": "0x011C",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "TEV_MEAN",
+      "addr": 285,
+      "hex": "0x011D",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "TEV_ALARM",
+      "addr": 286,
+      "hex": "0x011E",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "UHF_NUM",
+      "addr": 287,
+      "hex": "0x011F",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "UHF_AMP",
+      "addr": 288,
+      "hex": "0x0120",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "UHF_MEAN",
+      "addr": 289,
+      "hex": "0x0121",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "UHF_ALARM",
+      "addr": 290,
+      "hex": "0x0122",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "FIRE_U",
+      "addr": 291,
+      "hex": "0x0123",
+      "comment": "弧光电压 0~1024，÷100 = mW/cm²",
+      "kind": "reg"
+    },
+    {
+      "name": "SMOKE_NUM",
+      "addr": 292,
+      "hex": "0x0124",
+      "comment": "烟雾浓度 ppm",
+      "kind": "reg"
+    },
+    {
+      "name": "WT_STATE",
+      "addr": 293,
+      "hex": "0x0125",
+      "comment": "12 点在线位",
+      "kind": "reg"
+    },
+    {
+      "name": "DATA_FLAG",
+      "addr": 294,
+      "hex": "0x0126",
+      "comment": "",
+      "kind": "reg"
+    },
+    {
+      "name": "DISP_CTRL1",
+      "addr": 295,
+      "hex": "0x0127",
+      "comment": "主板→屏 页面跳转控制",
+      "kind": "reg"
+    },
+    {
+      "name": "DISP_CTRL2",
+      "addr": 296,
+      "hex": "0x0128",
+      "comment": "视频画面切换",
+      "kind": "reg"
+    },
+    {
+      "name": "NOW_YEAR",
+      "addr": 301,
+      "hex": "0x012D",
+      "comment": "主板实时时钟（DS1302）",
+      "kind": "reg"
+    },
+    {
+      "name": "EVENT_TOTAL",
+      "addr": 161,
+      "hex": "0x00A1",
+      "comment": "0x0200 区总字数（单帧上限 125，必须拆两帧读）",
+      "kind": "size"
+    },
+    {
+      "name": "EVENT_BASE",
+      "addr": 512,
+      "hex": "0x0200",
+      "comment": "161 字，20 条 ×8 字 + 末字有效条数",
+      "kind": "reg"
+    },
+    {
+      "name": "OP_TOTAL",
+      "addr": 141,
+      "hex": "0x008D",
+      "comment": "0x0D00 区总字数",
+      "kind": "size"
+    },
+    {
+      "name": "OP_BASE",
+      "addr": 3328,
+      "hex": "0x0D00",
+      "comment": "141 字，20 条 ×7 字 + 末字有效条数",
+      "kind": "reg"
+    },
+    {
+      "name": "COIL_HEAT1",
+      "addr": 1,
+      "hex": "0x0001",
+      "comment": "",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_HEAT2",
+      "addr": 2,
+      "hex": "0x0002",
+      "comment": "",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_FAN",
+      "addr": 3,
+      "hex": "0x0003",
+      "comment": "",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_DEHUM",
+      "addr": 4,
+      "hex": "0x0004",
+      "comment": "",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_LIGHT",
+      "addr": 5,
+      "hex": "0x0005",
+      "comment": "",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_RESET",
+      "addr": 7,
+      "hex": "0x0007",
+      "comment": "装置复归",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_CLR_EVENT",
+      "addr": 8,
+      "hex": "0x0008",
+      "comment": "清除事件记录",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_CLR_OP",
+      "addr": 9,
+      "hex": "0x0009",
+      "comment": "清除操作记录",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_SELFCHECK",
+      "addr": 11,
+      "hex": "0x000B",
+      "comment": "带电检测自检（验电）",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_NOCLOSE",
+      "addr": 13,
+      "hex": "0x000D",
+      "comment": "禁止合闸 投入/解除",
+      "kind": "coil"
+    },
+    {
+      "name": "COIL_LISTING",
+      "addr": 14,
+      "hex": "0x000E",
+      "comment": "挂牌 / 摘牌",
+      "kind": "coil"
+    }
+  ],
+  "count": 81
+}

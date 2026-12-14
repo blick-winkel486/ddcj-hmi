@@ -1,0 +1,654 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright (c) 2023 Rockchip Electronics Co., Ltd.
+ *
+ * ztl Y568 底板（核心板 = 定昌 DC-YM568 邮票孔模块）
+ * ============================================================================
+ * ★ 2026-11-06：按本板原理图（180 件 / 302 网络，全图复核电气 0 错误）
+ *   重写引脚映射。每个外设后面都标了核心板脚号；脚号↔GPIO 取自
+ *   硬件资料/核心板/定昌/.../DC-CY568-V01引脚定义.xlsx 与 核心板.pdf
+ *   （两者 foot 名不一致时以 GPIO 编号为准，逐脚对照表见
+ *    docs/03_Linux显控模块/模块设计/M2_核心板.md）
+ *
+ * ── 本板有、由本文件打开 ──────────────────────────────────────────────────
+ *   显示    DSI1（165~174）+ MX070WS115-A0 屏，复位 139，背光 EN 152 / PWM 93
+ *   触摸    6P FPC → i2c5（157/158），INT 142，RST 136   ← v2 换脚（11-12）
+ *   摄像头  U5 24P FPC → i2c2_M1（112=GPIO4_B5 / 113=GPIO4_B4），
+ *           PWDN 103、RST 104、MCLK 108、整条供电 116
+ *   网口    GMAC0 RGMII → U10 RTL8211FSI，复位 53（GPIO2_D3），PHY 地址 0x1
+ *   RS485   UART4_M1（150/151）→ U9 SP3485；方向由 Q3 硬件自动控制，无 GPIO
+ *   USB     USB3_HOST1（231/232，usbhost30）→ U 盘座；USB3_OTG0（225/226，usbdrd30）→ Type-C
+ *   调试    UART2_M0（57/83）
+ *   按键    SW1 RESET（81）／SW2 RECOVERY（43，SARADC 通道 0）
+ *
+ * ── 本板没有、被显式关掉 ─────────────────────────────────────────────────
+ *   HDMI / eDP / DSI0 / PCIe / SATA / SD 卡 / SDIO WiFi / BT / 音频功放与
+ *   耳机 / CAN / UART3、5、8 / I2C1、3、4 / 风扇 / miniPCIe / 加速度计
+ *
+ * ── 需要动 PCB 或查内核后才能定的 3 处（文件里已用 ★ 标出）──────────────
+ *   ① pwm4 的 pinctrl 组名 `pwm4_pins`（rk3568-pinctrl.dtsi 已核实）
+ *   ② `i2c2m1_xfer` / `cif_clk` 标签名（同上，已核实）
+ *   ③ `&rgmii_phy0` 的 reg 由 0 改 1 —— PHYAD 绑带 LED0/RXC/RXCTL = 1/0/0
+ * ============================================================================
+ */
+
+#include "rk3568-evb8-lp4-v10.dtsi"
+#include "rk3568-linux.dtsi"
+#include "panel-mx070ws115-a0.dtsi"
+#include <dt-bindings/display/rockchip_vop.h>
+
+&vp0 {
+	cursor-win-id = <ROCKCHIP_VOP2_CLUSTER0>;
+};
+
+&vp1 {
+	cursor-win-id = <ROCKCHIP_VOP2_CLUSTER1>;
+};
+
+/ {
+	model = "ztl, Y568";
+
+	/* 本板没有 SPDIF（73 脚 SPDIF_TX_M0 在底板上是空网络），EVB 带进来的
+	 * spdif-sound 声卡直接删掉，否则会一直注册一个没用的 DAI。 */
+	/delete-node/ spdif-sound;
+
+	/* ---- 摄像头整条供电链的总开关 ------------------------------------
+	 * 116 脚 GPIO4_A2 (CAM_PWREN) → R13 10k → Q2(S8050) → Q1(AO3401A PMOS)
+	 * → +3V3_CAM → U8 2.8V / U3 1.8V / U6 1.2V 三路 LDO。
+	 * 三路 LDO 的 EN 都被 10k 上拉到 +3V3_CAM，所以一个 GPIO 管全部。
+	 * 这里沿用 EVB `vcc_camera` 的 always-on 做法：sensor 节点不挂 supply，
+	 * 免得驱动 regulator_set_voltage 和固定 3.3V 打架。将来要省电再说。 */
+	vcc_cam: vcc-cam-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_cam";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpio4 RK_PA2 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vcc3v3_sys>;
+	};
+
+	ztl_multifunction: ztl-multifunction {
+		compatible = "ztl, multifunction";
+	};
+};
+
+/* ==========================================================================
+ * 一、显示：DSI1 + MX070WS115-A0 + 两级背光
+ * --------------------------------------------------------------------------
+ * 屏 40pin 只有 LEDA(39/40)/LEDK(31/32)，屏内没有背光驱动，所以背光两级都在板上：
+ *   U14 MT3608   12V → 18.6V（EN = 152 脚 GPIO3_A5，内部下拉，默认关断）
+ *   U13 PT4115   恒流 133mA（R58 0.75Ω），DIM = 93 脚 PWM4
+ * 对应关系就是开发板上的「BL_EN 管通断 + BL_PWM 管亮度」那一对。
+ * ========================================================================== */
+
+/ {
+	/* 本板背光：pwm-backlight 一个节点同时管通断(GPIO)与亮度(PWM4)。
+	 * PWM 周期取 1kHz 而不是 RK 默认的 40kHz：
+	 *   C53 100nF 跨在 LED 串两端，关断后存 1.2µC、拖尾 ≈9µs；
+	 *   1kHz 下只占 0.9%（40kHz 下就是 36%，低亮段会发灰）。 */
+	backlight_bl: backlight-bl {
+		compatible = "pwm-backlight";
+		status = "okay";
+		pwms = <&pwm4 0 1000000 0>;
+		enable-gpios = <&gpio3 RK_PA5 GPIO_ACTIVE_HIGH>;   /* 152 脚 LCD1_BL_EN_H */
+
+		brightness-levels = <
+			  0   1   2   3   5   7   9  12  16  20
+			 25  31  38  46  55  65  76  88 101 115
+			130 146 163 181 200 220 241 255
+		>;
+		default-brightness-level = <20>;
+	};
+};
+
+/* EVB 的两路背光都不在本板：
+ *   backlight (pwm4)  → 它的 EN 在 86 脚 LCD0_BL_EN_H，本板空网络
+ *   backlight1(pwm5)  → 本板亮度走的是 93 脚 PWM4，不是 90 脚 PWM5
+ * 必须关掉，否则 backlight 会和 backlight_bl 抢同一个 pwm4 通道（-EBUSY）。 */
+&backlight {
+	status = "disabled";
+};
+
+&backlight1 {
+	status = "disabled";
+};
+
+&pwm4 {
+	status = "okay";
+	/* ★★ 不要在这里重复声明 pinctrl-names！
+	 * rockchip_pwm_probe() 找的是 pinctrl_lookup_state(..., "active")，
+	 * 而 rk3568.dtsi 原本就是 `pinctrl-names = "active"; pinctrl-0 = <&pwm4_pins>;`
+	 * （pwm4_pins = <0 RK_PC3 1> = 93 脚 GPIO0_C3）。DT 属性是整体覆盖，
+	 * 一旦写成 "default" → dev_err "No active pinctrl state" → probe 失败
+	 * → pwmchip 不注册 → pwm-backlight 拿不到 pwm（-517）→ panel 找不到
+	 * backlight（-517）→ DSI 无 connector、屏不亮。只留 status 即可。 */
+};
+
+&pwm5 {
+	status = "disabled";
+};
+
+/* ---- DSI1 链路（屏接核心板 165~174 = MIPI_DSI_TX1）-------------------- */
+&dsi1 {
+	status = "okay";
+};
+
+&video_phy1 {
+	status = "okay";
+};
+
+&dsi1_in_vp0 {
+	status = "okay";
+};
+
+&dsi1_in_vp1 {
+	status = "disabled";
+};
+
+&route_dsi1 {
+	status = "okay";
+	connect = <&vp0_out_dsi1>;
+};
+
+/* ---- DSI0 / eDP / HDMI：本板都没引出 -------------------------------- */
+&dsi0 {
+	status = "disabled";
+};
+
+&dsi0_in_vp0 {
+	status = "disabled";
+};
+
+&dsi0_in_vp1 {
+	status = "disabled";
+};
+
+&dsi0_panel {
+	status = "disabled";
+};
+
+&route_dsi0 {
+	status = "disabled";
+};
+
+&video_phy0 {
+	status = "disabled";
+};
+
+&hdmi {
+	status = "disabled";
+};
+
+&hdmi_in_vp0 {
+	status = "disabled";
+};
+
+&hdmi_in_vp1 {
+	status = "disabled";
+};
+
+&hdmi_sound {
+	status = "disabled";
+};
+
+&edp {
+	/delete-property/ hpd-gpios;
+	force-hpd;
+	status = "disabled";
+};
+
+&edp_phy {
+	status = "disabled";
+};
+
+&edp_in_vp0 {
+	status = "disabled";
+};
+
+&edp_in_vp1 {
+	status = "disabled";
+};
+
+&route_edp {
+	status = "disabled";
+};
+
+/* ==========================================================================
+ * 二、以太网：GMAC0 RGMII → U10 RTL8211FSI-CG（VQFN-48）
+ * --------------------------------------------------------------------------
+ *   数据脚 13~26/33/36  → R39/R37/R38… 0Ω → T1(HX1188NL) → U10
+ *   复位   53 (GPIO2_D3)，R52 10k + C49 4.7µF ⇒ 上电 τ≈47ms，要 100ms 后放行
+ *   时钟   U10.44 CLKOUT → R30 100Ω → 21 脚 MCLKINOUT，PHY 自带 25MHz 晶振 X1
+ *          ⇒ clock_in_out = "input"（MAC 收 PHY 的时钟）
+ *   地址   PHYAD 绑带 LED0/RXC/RXCTL = 1/0/0 ⇒ 0x1（0x00 是广播地址）
+ *   延时   R46 4.7k 上拉 RXD0 ⇒ RXDLY=1，PHY 内加 ~2ns RX 延时
+ *          ⇒ phy-mode = "rgmii-rxid"（MAC 侧 RX delay 必须关），见 M9 §6.1
+ *   百兆   是设计意图（内存里 D45/D46 已记），RGMII 照样按千兆配线
+ * ========================================================================== */
+&gmac0 {
+	clock_in_out = "input";
+	/* 11-07: R46 上拉 → RXDLY=1，RX 延时由 PHY 给。不写会继承 EVB 的 "rgmii"，
+	 * 驱动把 rx_delay=0x2f 也写进 MAC → 双延时、长跑丢包。rgmii-rxid 分支
+	 * 自动禁用 MAC RX delay，tx_delay/rx_delay 两行可原样保留。见 M9 §6.1 */
+	phy-mode = "rgmii-rxid";
+	assigned-clock-parents = <&cru SCLK_GMAC0_RGMII_SPEED>, <&gmac0_clkin>;
+
+	snps,reset-gpio = <&gpio2 RK_PD3 GPIO_ACTIVE_LOW>;
+	snps,reset-active-low;
+	/* R52=10k + C49=4.7µF，复位释放后要 >47ms 才稳 ⇒ post 100ms */
+	snps,reset-delays-us = <0 20000 100000>;
+
+	pinctrl-0 = <&gmac0_miim
+		     &gmac0_tx_bus2
+		     &gmac0_rx_bus2
+		     &gmac0_rgmii_clk
+		     &gmac0_rgmii_bus
+		     &gmac0_clkinout>;
+
+	phy-handle = <&rgmii_phy0>;
+	status = "okay";
+};
+
+/* EVB 的 PHY 在地址 0，本板在 1；phandle 走 phy-handle，改这一行即可。
+ * （节点名还叫 phy@0，dtc 会给一条 unit-address 不匹配的 warning，属预期） */
+&rgmii_phy0 {
+	reg = <0x1>;
+};
+
+/* GMAC1 全组信号（80/85/103/104/140/141/143/155）本板未接；
+ * 其中 103/104 被本板挪去做摄像头 PWDN/RST。 */
+&gmac1 {
+	status = "disabled";
+};
+
+&mdio1 {
+	status = "disabled";
+};
+
+/* ==========================================================================
+ * 三、触摸：GT911（U12，6P FPC）
+ * --------------------------------------------------------------------------
+ *   屏厂 6P 定义 1 RST / 2 VDD / 3 GND / 4 INT / 5 SDA / 6 SCL
+ *   ★ 2026-11-12 v2 换脚（原 v1 是 i2c1 56/59、RST 62、INT 92）：
+ *         SDA = 158 脚 / SCL = 157 脚 = i2c5（上拉 R 2.2k 在触摸座旁）
+ *         RST = 136 脚 I2S3_MCLK_M1_CAN1_RX_M1（复用成 GPIO4_C2，10k 上拉）
+ *         INT = 142 脚 WIFI_WAKE_HOST_H_GPIO3_D4（10k 上拉，决定 I²C 地址 0x5D）
+ *   换脚原因：v1 的 56/59 在核心板左边、62 在左下，触摸座在右侧，
+ *   飞线要横穿整块核心板；v2 全部挪到右边，24 mm 内直达。
+ * ========================================================================== */
+&i2c5 {
+	status = "okay";
+	/* ★ 157/158 是 I2C5 的 **M0** 组，必须显式指定 pinmux —— EVB 默认给 i2c5
+	 * 配的是别的组，不写这条触摸一根线都不通。
+	 * ⚠ 本机无内核树没编过：若报 `i2c5m0_xfer` 未定义，去 rk3568-pinctrl.dtsi
+	 *   搜 `i2c5` 确认组名（可能是 i2c5m0_xfer / i2c5_xfer）。 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c5m0_xfer>;
+	clock-frequency = <400000>;
+
+	/* EVB 在这条总线上挂了 MXC6655XA 加速度计（rk3568-evb.dtsi，默认 okay），
+	 * 本板没有这颗 —— 必须显式关掉，否则 probe 失败刷屏。
+	 * ⚠ 之前我判「gt1x 没引用它就不会 probe」，是错的：i2c 子节点是独立 platform
+	 *   设备，只要 status=okay 就会自己去 match 驱动。 */
+	mxc6655xa@15 {
+		status = "disabled";
+	};
+
+	gt1x@5d {	/* 节点名跟着 reg 走：地址由 INT 上电电平决定，本板固定 0x5D */
+		/* 内核只编了 CONFIG_TOUCHSCREEN_GT9XX（GT1X 没编），compatible 必须是
+		 * goodix,gt9xx，且驱动认的属性名是 reset-gpio / touch-gpio。 */
+		compatible = "goodix,gt9xx";
+		reg = <0x5d>;
+		status = "okay";
+		pinctrl-names = "default";
+		pinctrl-0 = <&gt9xx_int_rst>;
+		reset-gpio = <&gpio4 RK_PC2 GPIO_ACTIVE_HIGH>;   /* 136 脚 TP_RST */
+		touch-gpio = <&gpio3 RK_PD4 0>;                  /* 142 脚 TP_INT */
+		max-x = <1024>;
+		max-y = <600>;
+		tp-size = <911>;
+		tp-supply = <&vcc_3v3>;
+	};
+
+};
+
+/* v2 起触摸不再走 i2c1；EVB 在 i2c1 上还挂了另一颗触摸（Hynitron@0x5a），
+ * 留着会 probe 报错 → 整条总线关掉。 */
+&i2c1 {
+	status = "disabled";
+};
+
+/* ==========================================================================
+ * 四、摄像头：GC2053（U5，24P FPC），2-lane MIPI CSI
+ * --------------------------------------------------------------------------
+ *   SCL 112 / SDA 113 = I2C2_M1（核心板把这两个脚叫 MIPICAM1_RST_L /
+ *   CAMERA0_PDN_L，但物理 GPIO 就是 4_B5 / 4_B4，与 i2c2m1 完全对上）
+ *   PWDN 103 (GPIO4_B6)   RST 104 (GPIO4_B7)   MCLK 108 (GPIO4_C0 = cif_clk)
+ *   数据  CSI_D0(182/181) CSI_D1(180/179) CSI_CK(178/177) —— 2 lane
+ *   供电  116 (GPIO4_A2) → vcc_cam（见文件头）
+ * ★ 极性沿用开发板实测可用的那一套（IPC 2×15fps 已验证），只换脚号不换极性。
+ * ========================================================================== */
+&i2c4 {
+	status = "disabled";
+};
+
+&i2c2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2m1_xfer>;     /* 4_B5=SCL / 4_B4=SDA，已核实 */
+	clock-frequency = <400000>;
+
+	gc2053: gc2053@37 {
+		compatible = "galaxycore,gc2053";
+		reg = <0x37>;
+		status = "okay";
+
+		clocks = <&cru CLK_CIF_OUT>;
+		clock-names = "xvclk";
+		power-domains = <&power RK3568_PD_VI>;
+
+		/* 驱动（drivers/media/i2c/gc2053.c）要的状态名是
+		 * "rockchip,camera_default" / "rockchip,camera_sleep"，
+		 * 写 "default" 会让 pinctrl_lookup_state 失败 → MCLK 不出。 */
+		pinctrl-names = "rockchip,camera_default", "rockchip,camera_sleep";
+		pinctrl-0 = <&cif_clk>;
+		pinctrl-1 = <&cif_clk>;
+
+		reset-gpios = <&gpio4 RK_PB7 GPIO_ACTIVE_LOW>;   /* 104 脚 CAM_RST */
+		pwdn-gpios = <&gpio4 RK_PB6 GPIO_ACTIVE_LOW>;    /* 103 脚 CAM_PWDN */
+
+		rockchip,grf = <&grf>;
+		rockchip,camera-module-index = <0>;
+		rockchip,camera-module-facing = "back";
+		rockchip,camera-module-name = "default";
+		rockchip,camera-module-lens-name = "JX8006";
+		/* ★ gc2053.c probe() 把上面 4 个属性当必需，缺任一个即 return -EINVAL
+		 * （连 MCLK / 电源 / 读 ID 都轮不到）；值 default/JX8006 命中 SDK 现成
+		 * isp21/gc2053_default_JX8006.json IQ 文件。 */
+
+
+		port {
+			gc2053_out: endpoint {
+				remote-endpoint = <&mipi_in_ucam1>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
+};
+
+/* ==========================================================================
+ * 五、RS485：UART4_M1 → U9 SP3485EN
+ * --------------------------------------------------------------------------
+ *   TX 151 / RX 150（各串 0Ω R25/R24）→ 收发器 DI/RO
+ *   方向（DE/RE#）由 S8050(NPN) 用 TX 自动切换，**不占 GPIO**；
+ *   ★ v2：202 脚 GPIO0_B7_PWM0_M0 经 0Ω 并在同一个节点上（v1 是 148 脚 GPIO3_C1），
+ *   该 0Ω 默认 NC，只作预留软件直控。**它不是背光** —— 背光 EN 是 152 脚。
+ *   ⇒ 所以 dts 里不需要任何 rs485 方向脚，EVB 那个 spk_con/rs485_en 都不要。
+ * ========================================================================== */
+
+/* graph 双向：EVB 的 mipi_in_ucam1 原指向 gc8034_out，gc2053 只写单向
+ * remote，rkisp 遍历找不到 sensor（update sensor failed）。这里反向指回。 */
+&mipi_in_ucam1 {
+	remote-endpoint = <&gc2053_out>;
+	data-lanes = <1 2>;
+};
+
+&uart4 {
+	pinctrl-0 = <&uart4m1_xfer>;
+	status = "okay";
+};
+
+/* UART3(126/149) / UART5(122/125) / UART8(34~38) 本板全是空网络 */
+&uart3 {
+	status = "disabled";
+};
+
+&uart5 {
+	status = "disabled";
+};
+
+&uart8 {
+	status = "disabled";
+};
+
+&can1 {
+	status = "disabled";
+};
+
+/* ==========================================================================
+ * 六、USB
+ * --------------------------------------------------------------------------
+ *   J2 USB-A：USB2_HOST2（99/100）+ R53/R54 2.2Ω + D11 防静电；
+ *             VBUS = +5V_SYS 过 F2(PTC 0.75A)，**没有开关管** ⇒ 不需要 GPIO
+ *   J3 Type-C：USB3_OTG0（221~226）+ D12；CC 上 5.1k(R63/R65) ⇒ 设备(UFP)口
+ *             VBUS 检测 66 脚经 R67/R68 分压
+ *   EVB 的 vcc5v0_host1（GPIO1_A4 = 核心板 73 脚 USB20_CON_PWREN_H，本板空
+ *   网络）本板用不到，已删除；PHY 供电改成常开的 5V 轨。
+ * ========================================================================== */
+&u2phy1_otg {
+	phy-supply = <&vcc5v0_sys>;
+};
+
+/* ★ 2026-11-12 v2：U 盘口从 USB2_HOST2（99/100）改到 USB3_HOST1（231/232）。
+ *
+ * 内核树（5.10.226）里这个口的控制器是：
+ *   usbhost30 (usb@fd000000, CLK_USB3OTG1) → usbhost_dwc3
+ *     HS 走 u2phy0_host，SS 走 combphy1_usq[PHY_TYPE_USB3]
+ * 本版只用 HS 对（SS 227~230 不接），仍是个 USB2.0 口。
+ *
+ * ⚠ RK3568 **没有** usb_host1_xhci 这个标签（只有 usb_host0/1_ehci/ohci 两对 USB2.0，
+ *   以及 usbdrd30/ usbhost30 两个 dwc3）。写在这里会直接编译报错 —— 已实测。
+ * EVB 默认已把 usbhost30 开成 okay，这里显式再写一遍防 EVB 版本漂移。 */
+&usbhost30 {
+	status = "okay";
+};
+
+&usbhost_dwc3 {
+	/* ★ 2026-12-04：U 盘口是纯 USB2.0（SS 对 227~230 未接），按 EVB6 口径
+	 *   （rk3568-evb6-ddr3-v10.dtsi）覆盖成单 PHY + 限速。
+	 *   dtsi 默认挂了两颗 PHY（u2phy0_host + combphy1_usq），SS 那颗在本板是空引用。 */
+	phys = <&u2phy0_host>;
+	phy-names = "usb2-phy";
+	maximum-speed = "high-speed";
+	status = "okay";
+};
+
+/* Type-C（USB3_OTG0）：真板无 CC 检测芯片，强制设备模式做 RNDIS 调试网口
+ * （ddcj-usbgadget.service 建 usb0=192.168.42.1，PC 侧配 192.168.42.2/24）。
+ * 只做 USB2.0：SS 对 221~224 未接，限 high-speed。 */
+&usbdrd30 {
+	status = "okay";
+};
+
+&usbdrd_dwc3 {
+	status = "okay";
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+};
+
+/* ★ 2026-12-04：U 盘口（USB3_HOST1）排查的第二个变量——硅调试时发现 `usb5` 会进入
+ *   `runtime_status = suspended`。主机口一旦运行时挂起，PHY 会被 phy_power_off 关掉，
+ *   15 kΩ 下拉随之失效，插设备也发现不了。这里直接把 usbcore 的自动挂起关掉（-1 = 禁用）。
+ *   ⚠ bootargs 是 rk3568-linux.dtsi 的 chosen 里定的，这里必须整条重写，
+ *     只加一个参数会把 earlycon / console / root 全丢掉。 */
+&chosen {
+	bootargs = "earlycon=uart8250,mmio32,0xfe660000 console=ttyFIQ0 root=PARTUUID=614e0000-0000 rw rootwait usbcore.autosuspend=-1";
+};
+
+/* ==========================================================================
+ * 七、没有的外设，逐个关掉（都因为对应信号在底板上是空网络）
+ * ========================================================================== */
+&sdmmc0 {          /* 11/12/32/67/68/69/70 + DET 65 全空 ⇒ 本板无 TF 卡座 */
+	status = "disabled";
+};
+
+&sdmmc2 {          /* 114/121/127/144/145/146 全空 ⇒ 无 SDIO WiFi 模组 */
+	status = "disabled";
+};
+
+&wireless_wlan {
+	status = "disabled";
+};
+
+&wireless_bluetooth {
+	status = "disabled";
+};
+
+&spdif_8ch {
+	status = "disabled";
+};
+
+&pcie3x2 {
+	status = "disabled";
+};
+
+&pcie30phy {
+	status = "disabled";
+};
+
+/* ★ v2：Type-C（usbdrd30）的第二个 PHY 就是 combphy0_us。
+ * 和 combphy1_usq 同理 —— 保持 disabled 会让 usbdrd_dwc3 拿不到 usb3-phy、
+ * probe 退回 -EPROBE_DEFER 永远起不来（Type-C 的 OTG 功能全废）。
+ * 本版 Type-C 只做 USB2.0（烧录 + OTG），SS 对（221~224）没接，但 PHY 必须起来。 */
+&combphy0_us {
+	status = "okay";
+};
+
+/* ★ v2：usbhost30 的 dwc3 phys 引用了 combphy1_usq —— 这里保持 disabled 会让
+ * U 盘口整个 probe 失败（devm_phy_get 拿不到第二个 PHY）。本版 SS 对不接，
+ * 但 PHY 必须起来。 */
+&combphy1_usq {
+	status = "okay";
+};
+
+&combphy2_psq {
+	status = "disabled";
+};
+
+&sata2 {
+	status = "disabled";
+};
+
+/* I2C4（77/111 空）、I2C3（71/72 空）都没有器件。
+ * ★ I2C5 现在给触摸用（上面 §三），不在这里关；
+ *   它上面的 MXC6655XA 在 §三 里单独 disable 了。 */
+&i2c3 {
+	status = "disabled";
+};
+
+/* ==========================================================================
+ * 八、音频：本板没有功放 / 耳机 / 麦克风
+ * --------------------------------------------------------------------------
+ * 109/110 SPKP/N、133/135 HPL/HPR、131/132 MIC1 全是空网络，
+ * 耳机检测 48 脚 HP_DET_L 也空 ⇒ 整块声卡关掉（codec 节点保留默认即可）。
+ * ========================================================================== */
+&rk809_sound {
+	status = "disabled";
+};
+
+/* ==========================================================================
+ * 九、CPU 供电（核心板上的 TCS4525）
+ * --------------------------------------------------------------------------
+ * EVB8 默认是 RK8600@0x40；YM568 核心板用的是 TCS4525@0x1c，
+ * 两者都在 i2c0、都不在本底板上 ⇒ 沿用开发板已跑通的这套覆盖。
+ * ========================================================================== */
+&i2c0 {
+	/delete-node/ rk8600@40;
+
+	vdd_cpu: tcs4525@1c {
+		compatible = "tcs,tcs4525";
+		reg = <0x1c>;
+		vin-supply = <&vcc5v0_sys>;
+		regulator-compatible = "fan53555-reg";
+		regulator-name = "vdd_cpu";
+		regulator-min-microvolt = <712500>;
+		regulator-max-microvolt = <1390000>;
+		regulator-init-microvolt = <900000>;
+		regulator-ramp-delay = <2300>;
+		fcs,suspend-voltage-selector = <1>;
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-state-mem {
+			regulator-off-in-suspend;
+		};
+	};
+};
+
+/* ==========================================================================
+ * 十、按键 / ADC
+ * --------------------------------------------------------------------------
+ *   SW1(81 RESET_KEY) = 系统复位（纯硬件，不进 dts）；
+ *   SW2(43 SARADC_VIN0_KEY) = RECOVERY，经 R51 串到 SARADC → 按下 ≈ 0 V。
+ *
+ *   ★ 进 MASKROM 由 **BootROM / U-Boot 自己读 SARADC** 判断，不依赖内核。
+ *   ★ 内核这边沿用 EVB 的 `adc-keys`（通道 0）：它的 `vol-up` 阈值是
+ *     press-threshold-microvolt = 1750 µV ≈ 0 V，正好就是我们的 RECOVERY 按下态，
+ *     所以内核会把这个键报成 "volume up" —— 语义不精确，但**不误触发、不影响进下载模式**。
+ *     本板没有音量键，其余 vol-down 等阈值永远达不到，不会产生杂散键值。
+ *     真要让内核日志显示正确名字，改 label 即可（linux,code 保持不动最安全）。
+ * ========================================================================== */
+
+/* ==========================================================================
+ * 十一、电源域
+ * --------------------------------------------------------------------------
+ *   105/106/107 = VCC3V3_SYS 输入（本板由 U2 TPS54560 供，3.30~3.33V）
+ *   64 = VCC_3V3 输出；159 = VCC_RTC 由 +3V3_SYS 经 R11 0Ω 直供（无电池）
+ *   PHY 的 MDC/MDIO 是 1.8V 域（R31 上拉到 DVDD_RG），复位 RSTN 是 3.3V 域
+ * ========================================================================== */
+/* ★ 2026-11-12 核对修正：vccio5 原写 1.8V 是错的。
+ * 依据（`M1b_以太网.md` §10.5，11-06 已查实）：
+ *   核心板把 **VCCIO4 供 1.8V**（GMAC0 的 RGMII 数据/时钟 + MDC/MDIO，脚 13~26/33/36/39
+ *   在引脚表里全是 VCC_1V8）；
+ *   **VCCIO5 供 3.3V**（该段只有 RSTN/INT 两脚，引脚表写 VCC_3V3）——
+ *   所以 PHY 复位 R52 上拉到 +3V3_SYS 不会有倒灌问题。
+ * 写错 vccio5 会让 grf 按 1.8V 算 IO 驱动强度/上下拉，PHY 复位和 MDIO 时序都可能偏。 */
+&pmu_io_domains {
+	vccio4-supply = <&vcc_1v8>;	/* GMAC0 全组 1.8V（引脚表 13~26/33/36/39 = VCC_1V8） */
+	vccio5-supply = <&vcc_3v3>;	/* ★ 原写 1.8V 是错的，VCCIO5 = 3.3V */
+	vccio6-supply = <&vcc_1v8>;	/* VCCIO_WL = VCC_1V8（核心板原理图 P11，供 SDMMC2/Wi-Fi SDIO）；
+					 * 本板 sdmmc2 关、无 Wi-Fi，配什么无实质影响，但按原理图照写 1.8V */
+};
+
+/* ==========================================================================
+ * 十二、引脚复用补充
+ * ========================================================================== */
+&pinctrl {
+	/* 2026-11-04：GT911 的 INT/RST 之前没有 pinctrl 配置，引脚处于 bias-disable，
+	 * 上电复位时 INT 浮空 -> I2C 地址在 0x5D / 0x14 之间漂移。
+	 * 本次实测漂到 0x14，而 dts 写死 0x5d -> goodix_ts_probe 报 I2C communication ERROR。
+	 * 给这两个脚配上拉，保证 RST 释放时 INT 为高 -> 地址稳定 0x5D。
+	 * 本板 R63/R64 又各加了 10k 外部上拉，双保险。 */
+	touch {
+		gt9xx_int_rst: gt9xx-int-rst {
+			rockchip,pins =
+				<4 RK_PC2 RK_FUNC_GPIO &pcfg_pull_up>,   /* 136 脚 TP_RST */
+				<3 RK_PD4 RK_FUNC_GPIO &pcfg_pull_up>;   /* 142 脚 TP_INT */
+		};
+	};
+};
+
+/* ==========================================================================
+ * 十三、调试口（UART2_M0）—— 不在本文件里改节点，但把依据钉在这里
+ * --------------------------------------------------------------------------
+ *   引脚  UART2_M0 = 核心板 pin 57(TX) / 83(RX)，VCC3V3_PMU 域
+ *         ⇒ GPIO0_C0 / C1，pinctrl 组 `uart2m0_xfer`
+ *   三段全在 1500000（这是唯一波特率，别试 115200）：
+ *     ├ U-Boot : CONFIG_BAUDRATE=1500000 / CONFIG_DEBUG_UART_BASE=0xFE660000
+ *     │          / `stdout-path = &uart2`
+ *     ├ 内核   : rk3568-linux.dtsi 的 `fiq-debugger`
+ *     │          serial-id=2 · baudrate=1500000 · pinctrl-0=<&uart2m0_xfer> · status=okay
+ *     │          + chosen bootargs 的 `earlycon=uart8250,mmio32,0xfe660000 console=ttyFIQ0`
+ *     └ 用户态 : 设备节点是 /dev/ttyFIQ0 ，不是 ttyS2
+ *
+ *   ★★ 切勿再写 `&uart2 { status = "okay" }`
+ *      fiq-debugger 已经占了 serial-id 2，再让串口驱动去 probe 同一个控制器
+ *      会抢注册、控制台直接哑掉（而且现象是"上电有日志、进系统就没了"，最难查）。
+ *
+ *   上板验收（真板首件，一条命令看三段对不对）：
+ *     dmesg | grep -iE "fiq|ttyFIQ"        # 期望看到 fiq_debugger 注册 + 1500000
+ *     cat /proc/cmdline                    # 期望含 console=ttyFIQ0
+ *     echo hello > /dev/ttyFIQ0            # PC 侧串口终端应看到 hello
+ * ========================================================================== */

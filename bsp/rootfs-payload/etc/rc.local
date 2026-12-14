@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# rc.local —— 板端开机收尾
+#
+# ★ 2026-12-11：去掉 -e 与 sudo。
+#   实测 rc-local.service 状态 failed、CPU 仅 4ms —— 脚本在前面某条命令非零时
+#   被 -e 直接中止，后面的 resize2fs / otg_mode 全没执行。后果是根分区永远停在
+#   刷机镜像的 4.3G（分区本身有 12.1G），应用自检一直报"存储空间不足"。
+#   root 下跑不需要 sudo（多一层 pam，失败点更多）。
+#   本文件由 bsp/rootfs-payload/etc/rc.local 提供，打包时覆盖 /etc/rc.local。
+
+# 生成 SSH 主机密钥（缺才生成；失败不影响后面）
+if [ ! -f /etc/ssh/ssh_host_rsa_key ]; then
+    systemctl stop ssh.socket || true
+    dpkg-reconfigure openssh-server || true
+fi
+
+# 把文件系统长到分区大小 —— 刷机只写入 rootfs 镜像本体，ext4 不会自动 grow。
+#   2026-12-11 实测分区：p8(/)=12.1G、p7(/userdata)=2G、p6(/oem)=128M，
+#   而文件系统分别只有 4.3G / 8MB / 12M。在线 resize（ext4 支持）。
+for part in /dev/mmcblk0p8 /dev/mmcblk0p7 /dev/mmcblk0p6; do
+    resize2fs "$part" || true
+done
+
+# ★ 2026-12-09 ADB 断链结案：Type-C（fcc00000.dwc3）是 peripheral，
+#   USB2 PHY 必须同步切 peripheral。原厂脚本写 host → PHY 走 A_HOST 状态机
+#   （B_IDLE/B_PERIPHERAL 分支才检测 VBUS），adbd 在跑也永远枚举不上；
+#   且 host 会打开 VBUS 输出，与插着的 PC 对灌。
+#   判据与烧录模式的关系见 docs/03_真板阶段/板端调试/板端环境与外设接入基线.md §9.9
+echo peripheral > /sys/devices/platform/fe8a0000.usb2-phy/otg_mode || true
+
+exit 0

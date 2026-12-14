@@ -1,0 +1,39 @@
+COMMAND: bounded environment inventory
+2026-12-12T03:11:18Z
+Linux DESKTOP-58OG054 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.5 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=noble
+qmake:
+/usr/bin/qmake
+QMake version 3.1
+Using Qt version 5.15.13 in /usr/lib/x86_64-linux-gnu
+make:
+GNU Make 4.3
+compiler:
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+nproc=16
+git=1501d83d2915ccfd07df2723d6a04986384a0f2f
+host pkg-config GST:
+Package gstreamer-1.0 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `gstreamer-1.0.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'gstreamer-1.0', required by 'virtual:world', not found
+Package 'gstreamer-app-1.0', required by 'virtual:world', not found
+Package 'gstreamer-video-1.0', required by 'virtual:world', not found
+host rknn_api.h=absent
+host librknnrt.so=absent
+cross qmake:
+QMake version 3.1
+Using Qt version 5.15.13 in /home/blickwinkel/rk3568/sysroot/usr/lib
+cross sysroot=present
+HOST_BUILD_DIR=/tmp/ddcj-r2-host-1501d83-audit

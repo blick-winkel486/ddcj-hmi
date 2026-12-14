@@ -1,0 +1,204 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>文件与记录管理说明（视频 / 截帧 / 报表 / 审计 / 记录区）</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;color:#1f2329;line-height:1.7;margin:0}
+.cover{background:linear-gradient(135deg,#1b3a5b,#2e6da4);color:#fff;padding:64px 56px;margin-bottom:0}
+.cover .kicker{letter-spacing:3px;opacity:.8;font-size:13px}
+.cover h1{font-size:32px;margin:12px 0 8px;border:none;color:#fff}
+.cover .sub{opacity:.9;font-size:15px}
+.cover .meta{opacity:.7;font-size:13px;margin-top:18px}
+.layout{display:flex;align-items:flex-start}
+.toc{position:sticky;top:0;width:250px;min-width:250px;height:100vh;overflow:auto;padding:28px 18px;background:#f6f8fa;border-right:1px solid #e6e9ed}
+.toc h4{font-size:12px;color:#8a94a6;letter-spacing:1px;margin:0 0 10px}
+.toc ul{list-style:none;margin:0;padding:0;font-size:13px}
+.toc li{margin:6px 0}
+.toc li.part{margin:14px 0 4px;font-weight:700;border-top:1px solid #e6e9ed;padding-top:10px}
+.toc li.part:first-child{border-top:none;padding-top:0}
+.toc a{color:#3a4558;text-decoration:none}
+.toc a:hover{color:#2e6da4}
+.content{flex:1;padding:40px 56px;max-width:1080px}
+h1{font-size:27px;border-bottom:3px solid #2e6da4;padding-bottom:10px;scroll-margin-top:16px}
+h2{font-size:21px;margin-top:42px;color:#1b3a5b;border-left:4px solid #2e6da4;padding-left:12px;scroll-margin-top:16px}
+h3{font-size:17px;margin-top:28px;color:#2e6da4}
+h4{font-size:15px;margin-top:20px;color:#2c3e50}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:13.5px}
+th,td{border:1px solid #dde3ea;padding:8px 11px;text-align:left;vertical-align:top}
+th{background:#eef3f8;font-weight:600;color:#1b3a5b}
+tr:nth-child(even) td{background:#fafbfc}
+pre.code{background:#1e2733;color:#d6e2f0;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.55;font-family:'SFMono-Regular',Consolas,monospace}
+blockquote{background:#fff8e6;border-left:4px solid #f0b400;padding:10px 16px;margin:14px 0;color:#6b5a18;font-size:14px}
+ul{margin:10px 0;padding-left:24px}
+li{margin:5px 0}
+p{margin:10px 0}
+code{background:#eef1f4;padding:1px 5px;border-radius:4px;font-size:13px;font-family:'SFMono-Regular',Consolas,monospace}
+strong{color:#1b3a5b}
+@media print{body{font-size:11px}.toc{display:none}.cover{page-break-after:always}.content{padding:0;max-width:none}h2{page-break-before:auto}}
+</style></head><body>
+<div class="cover"><div class="kicker">电卫士 · Qt 应用</div>
+<h1>文件与记录管理说明（视频 / 截帧 / 报表 / 审计 / 记录区）</h1><div class="sub"></div>
+<div class="meta"></div></div>
+<div class="layout"><nav class="toc"><h4>目录</h4><ul><li class="part"><a href="#文件与记录管理说明视频截帧报表审计记录区">文件与记录管理说明（视频 / 截帧 / 报表 / 审计 / 记录区）</a></li><li><a href="#一为什么要有这份东西">一、为什么要有这份东西</a></li><li><a href="#二文件都落在哪">二、文件都落在哪</a></li><li><a href="#三四类配额按类型各管各的">三、四类配额（按类型各管各的）</a></li><li><a href="#四审计库独立且不参与配额">四、审计库：独立，且不参与配额</a></li><li><a href="#五视频实时画面与录像回看是两件事">五、视频：实时画面与录像回看是两件事</a></li><li><a href="#六记录区0x02000x0D00解包">六、记录区（0x0200 / 0x0D00）解包</a></li><li><a href="#七演示前交付前的清理">七、演示前 / 交付前的清理</a></li><li><a href="#八相关环境变量速查">八、相关环境变量速查</a></li><li><a href="#九边界别当成已解决">九、边界（别当成已解决）</a></li></ul></nav>
+<div class="content"><h1 id="文件与记录管理说明视频截帧报表审计记录区">文件与记录管理说明（视频 / 截帧 / 报表 / 审计 / 记录区）</h1>
+<blockquote>适用：<code>qt-app</code> 屏侧应用（DDCJ-LINUX_V100）。</blockquote>
+<blockquote>本文只讲<strong>运行期产生的数据</strong>：落在哪、占多少、超了删什么、哪些是演示数据必须标。</blockquote>
+<blockquote>协议与点表口径见 <code>../模块设计/M6_RS485.md</code> §9、<code>触摸界面与主板点表一致性分析</code>。</blockquote>
+<p>---</p>
+<h2 id="一为什么要有这份东西">一、为什么要有这份东西</h2>
+<p>屏上的 eMMC 只有 14.7 GB（装完系统剩约 11 GB）。录像、截图、报表、审计、测温历史</p>
+<p>五个东西一起写，<strong>任何一个没有上限，最后都是&quot;屏起不来&quot;</strong>——而现场没人会盯着磁盘。</p>
+<p>更麻烦的是：这些文件有三种完全不同的处置规则，</p>
+<p>① 可以自动删（录像/截图/报表，丢了还能再录）；</p>
+<p>② <strong>绝不能自动删</strong>（审计，是事后追责的唯一凭据）；</p>
+<p>③ 不在应用目录里（测温历史库，走 QStandardPaths）。</p>
+<p>混在一起管，一定会出现&quot;清理脚本把审计删了&quot;或者&quot;只清了 data 目录以为清干净了&quot;。</p>
+<p>---</p>
+<h2 id="二文件都落在哪">二、文件都落在哪</h2>
+<pre class="code">
+&lt;app&gt;/
+├── data/                        ← 运维只记这一个目录
+│   ├── audit/audit.db           操作审计库（独立，不与历史库混）
+│   ├── audit/export/*.csv       审计导出（不参与配额）
+│   ├── record/*.mp4             事件触发录像（操作录像 / 告警短录）
+│   ├── record/*.jpg             监控截图（saveSnapshot）★ 与录像同目录，不是 shot/
+│   ├── export/*.csv|xlsx|txt    报表（事件报表、参数备份等）
+│   ├── face/face.db             人脸库（FaceStore，2026-10-30 起）
+│   ├── face/&lt;姓名&gt;/enroll_*.jpg 录入的人脸照片（库里只存相对路径）
+│   ├── preview/&lt;录像名&gt;/*.jpg   回看抽帧产物（只留当前一份）
+│   ├── event_layout.json        告警记录区字段布局（可选）
+│   └── op_layout.json           操作记录区字段布局（可选）
+└── ...
+
+~/.local/share/DD-CJ Terminal/ddcj_history.db    ← 测温历史库（★ 不在 data 下！）
+</pre>
+<p><strong>★ 第二处最容易漏</strong>：测温历史库走 <code>QStandardPaths</code>，板上实测 7.8 MB。</p>
+<p>清理脚本只清 <code>&lt;app&gt;/data</code> 的话，这个库会一直留着，而 <code>dump</code> 出来的数据看着像真记录。</p>
+<blockquote><strong>2026-10-30 实测校正</strong></blockquote>
+<blockquote>- 抓图落 <code>data/record/</code>（与录像同目录，文件名 <code>抓图_通道N_&lt;时间&gt;.jpg</code>），<strong>不是</strong> <code>data/shot/</code></blockquote>
+<blockquote>- 新增 <code>data/face/</code>（人脸库 + 照片）</blockquote>
+<blockquote>- <strong>导出完整性</strong>：抓图 / 录像 / CSV 三类导出到真 U 盘后，<code>md5sum</code> 与源文件<strong>逐字节一致</strong></blockquote>
+<blockquote>- <strong>拔盘提示</strong>：未插盘时提示「未检测到 U 盘，插入后再点一次（文件还在屏上，不会丢）」；</blockquote>
+<blockquote>  <code>/media/ztl</code> 这类 rootfs 烘焙目录不算可移动盘（判据：挂载点 + 块设备 + 可移动三条件）</blockquote>
+<blockquote>- <strong>录像按通道取流</strong>：两路各录各自的 RTSP（以前只读全局 <code>DDCJ_RECORD_URI</code>，</blockquote>
+<blockquote>  现场只配 <code>DDCJ_IPCn_URL</code> 时会录成彩条，两路也录同一路）</blockquote>
+<p>---</p>
+<h2 id="三四类配额按类型各管各的">三、四类配额（按类型各管各的）</h2>
+<table><tr><th>类型</th><th>保留条数</th><th>容量上限</th><th>目录</th></tr><tr><td>录像</td><td><strong>12 段</strong></td><td><strong>6 GB</strong></td><td><code>data/record</code></td></tr><tr><td>图片（抓图）</td><td><strong>200 张</strong></td><td><strong>512 MB</strong></td><td><code>data/record</code> ← <strong>与录像同目录</strong>，靠条目 <code>type</code> 分池</td></tr><tr><td>报表</td><td><strong>60 份</strong></td><td><strong>256 MB</strong></td><td><code>data/export</code></td></tr><tr><td>配置备份</td><td><strong>30 份</strong></td><td><strong>64 MB</strong></td><td><code>data/export</code></td></tr></table>
+<blockquote><strong>目录与配额是两件事</strong>：<code>data/shot/</code> 已废弃（2026-10-30 起抓图直接落 <code>data/record/</code>，</blockquote>
+<blockquote>文件名 <code>抓图_通道N_&lt;时间&gt;.jpg</code>）。配额按条目 <code>type</code> 字段分池，不按目录分——</blockquote>
+<blockquote>所以两个类型共用一个物理目录也不冲突，删文件时只看类型对应的那一池。</blockquote>
+<p>规则：<strong>任一超限就删最旧的，直到两条都不超</strong>；删除是<strong>真删盘上文件</strong>，不是只从列表移除。</p>
+<h3 id="三个曾经的坑都是看着正常其实没生效">三个曾经的坑（都是&quot;看着正常其实没生效&quot;）</h3>
+<ul><li class='ol'><strong>截图曾登记成「录像」</strong>。<code>trimStorage()</code> 只按 <code>type==&quot;录像&quot;</code> 数 12 段配额，</li></ul>
+<p>   超限时删<strong>盘上文件</strong>——连拍 12 张截图，就能把真正的 mp4 顶掉。</p>
+<p>   现在截图登记为<strong>图片</strong>，与录像分属两个配额池。<strong>这一条不能改回去。</strong></p>
+<ul><li class='ol'><strong>尺寸串解析差一个数量级</strong>。原实现逐位取数字当 MB（<code>&quot;1.5 MB&quot;</code> → 15、<code>&quot;340 KB&quot;</code> → 340），</li></ul>
+<p>   于是&quot;已用 0.2 GB&quot;其实是 240 MB，实际 24 MB。现在统一走 <code>sizeMb()</code>（解析小数 + 单位）。</p>
+<ul><li class='ol'><strong>容量靠手工累加</strong>。<code>m_totalRecMB += / -=</code> 曾是&quot;6 GB 上限&quot;的唯一判据，</li></ul>
+<p>   判据一跑偏，上限等于不存在。现在每次从文件列表推导（<code>recalcRecMB()</code>）。</p>
+<h3 id="启动与刷新">启动与刷新</h3>
+<ul><li>应用启动时先淘汰一次（盘上可能已经超额）。</li><li>录像列表靠 <code>scanRecordDir()</code> 扫 <code>data/record</code> <strong>重建</strong>——只存在内存里的话，</li></ul>
+<p>  重启后 mp4 还占着 eMMC，列表却是空的，看不了也导不出。</p>
+<ul><li>报表同理：<code>scanExportDir()</code> 扫 <code>data/export</code>，否则重启后文件在、列表没有。</li><li>「刷新列表」是<strong>真扫盘</strong>，不是只重画旧数据。</li></ul>
+<p>---</p>
+<h2 id="四审计库独立且不参与配额">四、审计库：独立，且不参与配额</h2>
+<ul><li>路径 <code>data/audit/audit.db</code>，<strong>与测温历史库物理分开</strong>：不能被历史库的损坏连累，</li></ul>
+<p>  也要能整表导出交运维。</p>
+<ul><li><code>journal_mode=DELETE + synchronous=FULL</code>（<strong>刻意不用 WAL</strong>：掉电后还要靠 <code>-wal</code> 才能恢复，</li></ul>
+<p>  而现场要的是&quot;打开就能读&quot;）。损坏则改名 <code>.corrupt_&lt;时间&gt;</code> 留证后重建。</p>
+<ul><li><strong>一条操作只落一条</strong>，六终态 <code>ok / ack / nochange / fail / reject / blocked</code>，<strong>不记中间态</strong></li></ul>
+<p>  （先 ack 再 ok 记两条，追溯时会以为操作了两次）。</p>
+<ul><li>双闸：<strong>730 天 + 200 MB</strong>，启动一次 + 每 6 小时各跑一次。</li><li><strong><code>data/audit/export/*.csv</code> 不参与配额</strong>：取证材料不该由程序自动删。</li></ul>
+<p>  要腾空间就人工导走再删。</p>
+<p>清理审计只能走 <code>04_部署/audit_dump.py</code>（导出）或界面「清空审计库」（二次确认），</p>
+<p><strong>日常不需要人工清</strong>——两条闸是自动的。</p>
+<p>---</p>
+<h2 id="五视频实时画面与录像回看是两件事">五、视频：实时画面与录像回看是两件事</h2>
+<h3 id="51实时画面VideoPage自己画">5.1 实时画面（VideoPage，自己画）</h3>
+<p>板上<strong>没有</strong> <code>libQt5GStreamer*</code>（那个提供 <code>qmlglsink</code> 的 Qt 插件），所以</p>
+<p>「往 QML 里塞一个 <code>VideoOutput</code>」这条路走不通。</p>
+<p>但 <strong>GStreamer 本体是齐的</strong>（2026-10-28 板上实测：<code>libgstreamer-1.0.so</code> / <code>libgstapp-1.0.so</code></p>
+<p>含 dev 符号链接、<code>gst.h</code>、<code>pkg-config</code> 三个模块、<code>appsink</code>/<code>rtspsrc</code>/<code>mppvideodec</code> 插件全在）。</p>
+<p>所以改成 <code>VideoView</code>（<code>src/backend/videoview.*</code>）：appsink 出帧 → QImage →</p>
+<p><strong><code>QQuickPaintedItem::paint()</code> 用 QPainter 直接画</strong>。</p>
+<blockquote>⚠ <strong>不要改回 <code>QSGSimpleTextureNode</code></strong>（2026-10-30 实测）：软件渲染后端下每帧换纹理不稳，</blockquote>
+<blockquote>打开视频页直接 SEGV，<code>catchsegv</code> 栈顶是 <code>QSGSimpleTextureNode::setTexture</code>；</blockquote>
+<blockquote>且 <code>setTexture(nullptr)</code> 会解空指针。换 <code>QQuickPaintedItem</code> 后 60 秒零重启。</blockquote>
+<p>管线：</p>
+<pre class="code">
+rtspsrc location=&lt;URL&gt; latency=200 ! rtph264depay ! h264parse ! mppvideodec !
+videoconvert ! videoscale ! video/x-raw,format=RGBA,width=640 !
+appsink max-buffers=1 drop=true sync=false
+</pre>
+<p>三个参数不能省：<code>max-buffers=1</code> + <code>drop=true</code> 只留最新帧（监控要的是&quot;现在&quot;，</p>
+<p>不留会积压出几秒延迟，排查故障时这半拍会误导判断）；<code>sync=false</code> 随到随出。</p>
+<table><tr><th>环境变量</th><th>作用</th></tr><tr><td><code>DDCJ_IPC1_URL</code> / <code>DDCJ_IPC2_URL</code></td><td>两路 RTSP 地址。<strong>不填就是没接</strong>（界面显示「未接入」，绿点不亮）</td></tr><tr><td><code>DDCJ_IPC_PIPE</code></td><td>整条管线覆盖（IPC 用 H.265/MJPEG 时换链，不必改代码重编）</td></tr></table>
+<p><strong>没有 IPC 时走 <code>videotestsrc</code> 彩条</strong>，画面上必须标「测试画面（无 IPC）」——</p>
+<p>彩条冒充监控比黑屏更糟：黑屏没人会误判，彩条会。</p>
+<p>本机 WSL 没装 gstreamer dev 包，<code>qt-app.pro</code> 用 <code>packagesExist()</code> 条件编译，</p>
+<p>缺库时 <code>VideoView</code> 编成空实现（界面直接写&quot;本机编译未链接 GStreamer&quot;）。</p>
+<p><strong>这不是&quot;连不上 IPC&quot;</strong>，别去查网线。</p>
+<h3 id="52录像事件触发短段">5.2 录像（事件触发短段）</h3>
+<p>不做 7×24 录像：有人操作柜内 / 遥控 / 复归 / 挂牌 / 人体感应 → 两路同录一段</p>
+<p>（时长由「操作录像时长」决定，默认 2 分钟）；告警 → 前 3 s + 后 5 s（固定 8 s）。</p>
+<p>保留最近 12 段且总容量 ≤6 GB。</p>
+<ul><li>外部 <code>gst-launch -e</code>（<code>mpph264enc</code>，不可用时退 <code>x264enc</code>）。</li></ul>
+<p>  <code>-e</code> <strong>不能省</strong>：它让 gst 收到 SIGINT 时给管线发 EOS，mp4 的 moov 才会写进文件尾；</p>
+<p>  省了就是&quot;有大小、播放器打不开&quot;的坏文件——比没有文件更坑。</p>
+<ul><li><strong>录像源按通道取</strong>（2026-10-30 修）：通道 N 先取 <code>DDCJ_IPCn_URL</code>，没有才退</li></ul>
+<p>  <code>DDCJ_RECORD_URI</code>（兼容老配置），再没有才录测试画面并在条目上标 <code>sim</code>。</p>
+<p>  改之前只读全局 <code>DDCJ_RECORD_URI</code>，现场只配了 <code>DDCJ_IPCn_URL</code> 时<strong>两路都录彩条、且录的是同一路</strong>。</p>
+<p>  <code>DDCJ_REC_SECS</code> 可临时覆盖时长（验证时等不起 2 分钟）。</p>
+<h3 id="53回看抽帧不是播放">5.3 回看 = 抽帧，不是播放</h3>
+<p><strong>板上缺库，视频不能嵌进 QML 连续播放</strong>。所以回看是：</p>
+<p><code>requestPreview()</code>（后台线程抽帧，完成后发 <code>previewReady</code>；2026-11-02 从同步调用改成请求式，</p>
+<p>避免 20 s × 2 条管线把主线程和 Modbus 轮询按住）用 gst（先 <code>mppvideodec</code> 再退 <code>decodebin</code>）按 5 秒一帧出 JPEG，</p>
+<p>产物在 <code>data/preview/&lt;录像名&gt;/</code>，只保留当前一份。</p>
+<p>界面上<strong>必须写明「逐帧预览，不是连续播放」</strong>——不写的话，用户会以为播放器卡了。</p>
+<p>---</p>
+<h2 id="六记录区0x02000x0D00解包">六、记录区（0x0200 / 0x0D00）解包</h2>
+<ul><li>告警记录区 161 字、操作记录区 141 字，单帧上限 125 字 → 各拆两帧读。</li><li>10 秒一轮、两区<strong>轮流</strong>读（一次读 4 帧会挤掉 500 ms 的信息区轮询）。</li><li><strong>★ 这两个区读失败绝不计入断连计数</strong>：主板可能压根没实现（缺口 Q7/Q11），</li></ul>
+<p>  默默丢帧三次就会判「通信中断」并锁死所有控制——一条诊断读操作把现场搞停，比不读更糟。</p>
+<p>  现在单独计数，连续 3 次停读并标「主板未实现」，链路重连后清零重试。</p>
+<p>字段解释走 JSON（点表只给了【假设】，所以不猜）：</p>
+<pre class="code">
+data/event_layout.json       # 或 DDCJ_EVENT_LAYOUT 指定路径
+data/op_layout.json          # 或 DDCJ_OP_LAYOUT
+</pre>
+<p>示例见 <code>开发资料/modbus/04_部署/layouts/</code>。要点：</p>
+<ul><li><strong>没布局只显示原始字</strong>（<code>0x07EA 0x000A ...</code>）；<strong>布局写错整份不用</strong>——</li></ul>
+<p>  半套字段硬解比不解析更误导。</p>
+<ul><li>支持类型：<code>u16 / s16 / u32 / enum / bits / dt6 / bcd / bcd_dt / bcd_dt6 / hex</code>。</li><li><strong><code>dt6</code> = 每字十进制</strong>（2026 → <code>0x07EA</code>）、<strong><code>bcd_dt6</code> = 每字 BCD</strong>（2026 → <code>0x2026</code>）。</li></ul>
+<p>  两者解错<strong>都不报错</strong>，只会显示一个看着合理的错日期 → 界面必须标「布局来源」。</p>
+<ul><li>空槽（全 0 字组）显示「—」，否则 <code>0000-00-00 00:00:00</code> 看着像一条真记录。</li></ul>
+<p>---</p>
+<h2 id="七演示前交付前的清理">七、演示前 / 交付前的清理</h2>
+<pre class="code">
+# 看会删什么（不真删）
+python3 开发资料/modbus/04_部署/clean_demo_data.py --dry-run
+
+# 真清（★ 程序必须先停：SQLite 边删边写回，边跑边清等于没清）
+systemctl stop ddcj-hmi
+python3 开发资料/modbus/04_部署/clean_demo_data.py --yes
+systemctl start ddcj-hmi
+</pre>
+<p>清两处：<code>&lt;app&gt;/data</code> 与 <code>~/.local/share/DD-CJ Terminal/ddcj_history.db</code>。</p>
+<p><strong>假数据一律要标或关掉</strong>（演示前逐条核对）：</p>
+<ul><li>录像 <code>sim=true</code> → 界面「模拟/无文件」；</li><li>事件 / 文件列表里的出厂条目带 <code>sim</code>；</li><li><strong>测温历史库只在 Mock 模式灌演示曲线</strong>（<code>HistoryStore::setSeedDemo</code>），</li></ul>
+<p>  真机新建是空库——早先无条件灌 30 天，dump 出来和真数据分不开。</p>
+<ul><li>模拟 U 盘（<code>fake_usb.sh up</code>）<strong>交付前必须 <code>down</code></strong>。</li></ul>
+<p>---</p>
+<h2 id="八相关环境变量速查">八、相关环境变量速查</h2>
+<table><tr><th>变量</th><th>作用</th><th>缺省行为</th></tr><tr><td><code>DDCJ_MODBUS</code></td><td>数据源：<code>host:port</code> / <code>rtu:/dev/ttyS1@115200</code> / <code>none|mock</code></td><td>真 Modbus</td></tr><tr><td><code>DDCJ_IPC1_URL</code> <code>DDCJ_IPC2_URL</code></td><td>实时画面 RTSP</td><td>彩条（标测试画面）</td></tr><tr><td><code>DDCJ_IPC_PIPE</code></td><td>覆盖实时画面整条管线</td><td>内置 H.264 链</td></tr><tr><td><code>DDCJ_RECORD_URI</code></td><td>录像源（<strong>兼容老配置的兜底</strong>，新部署不用它）</td><td>退到测试画面（标 sim）</td></tr><tr><td><code>DDCJ_REC_SECS</code></td><td>覆盖录像时长</td><td>按界面设置</td></tr><tr><td><code>DDCJ_EVENT_LAYOUT</code> <code>DDCJ_OP_LAYOUT</code></td><td>记录区布局文件</td><td><code>data/</code> 下同名 json</td></tr><tr><td><code>DDCJ_TXN_LOCK_MS</code></td><td>多帧事务锁超时窗口</td><td>30000</td></tr><tr><td><code>DDCJ_MODBUS_TIMEOUT</code></td><td>Modbus 响应超时（ms）</td><td><strong>500</strong>（主板实测 4~24 ms 就回，够用；调大只会让真断线时界面置灰更晚）</td></tr><tr><td><code>DDCJ_RTU_TRACE</code></td><td>打印逐帧收发（TX / RX / gap / 切帧，带毫秒时间戳）</td><td>关（每 500 ms 刷 4 行，只在排查时开）</td></tr><tr><td><code>DDCJ_SELFTEST</code></td><td>跑下发闭环自检</td><td>关</td></tr><tr><td><code>DDCJ_FAKE_USB_DIR</code></td><td>模拟 U 盘（仅自测）</td><td>关</td></tr></table>
+<p>---</p>
+<h2 id="九边界别当成已解决">九、边界（别当成已解决）</h2>
+<blockquote>2026-10-30 本节整体重写：原来四条（&quot;真 IPC 没验过&quot;&quot;录像内容是彩条&quot;&quot;U 盘正向路径没验&quot;）</blockquote>
+<blockquote><strong>全部已验通</strong>，留着会让人以为还没做。</blockquote>
+<p><strong>已验通（真 IPC / 真 U 盘）</strong></p>
+<ul><li>RTSP 拉流：H.265 主码流 1920×1080 上屏 <strong>15 fps</strong>，双路同显 15 / 20 fps，开页零崩溃。</li><li>录像真落盘：两路同录 10 s → 通道1 <strong>635 KB</strong> / 通道2 <strong>109 KB</strong>，<code>gst-discoverer</code> 均识别 <strong>H.265 Main Profile</strong>。</li><li>抓图：两通道各自取自己那路的当前帧，55.8 KB / 68.1 KB，不再&quot;第二个通道抓到第一路&quot;。</li><li>U 盘导出：抓图 / 录像 / CSV 三类导到真盘，<code>md5sum</code> 与源文件逐字节一致；拔盘提示正确。</li></ul>
+<p><strong>仍未验</strong></p>
+<ul><li><strong>「两路同时硬解吃不吃得住」没有独立结论</strong>：现在测的双路是<strong>一颗 IPC 的主+子码流</strong></li></ul>
+<p>  （开发板只有 2 个网口，另一口接了别的东西）。最终产品是<strong>两颗 IPC 各一路</strong>，负载特性不同。</p>
+<p>  看任何 fps 数据前先看 <code>docs/00_总纲/00_拓扑说明_开发板与最终产品.md</code>，别把测试条件当产品规格。</p>
+<ul><li><strong>告警短录（前 3 s + 后 5 s）没有真实告警源</strong>：温湿度/烟感/弧光现场都没接，</li></ul>
+<p>  代码已接上升沿检测，只验到&quot;触发后确实起录&quot;，8 秒时长与前后包夹未在真告警下验。</p>
+<ul><li><strong>柜前照明边界</strong>：人像检测在柜前正常照明下有效，暗光/逆光未标定（已定不做红外补光，见 <code>AGENTS.md</code>）。</li></ul></div></div></body></html>

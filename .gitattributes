@@ -1,0 +1,58 @@
+# 行尾纪律 —— 这个项目同时在 Windows / WSL / 板子上跑，行尾混了必炸
+#
+# 两条硬约束都来自实测：
+#   · .bat 必须 CRLF —— cmd 对只有 LF 的批处理在 label/goto 附近会解析异常
+#   · .sh/.py 必须 LF —— `wsl -d Ubuntu -- bash -s < x.sh` 读到 CR 会报
+#                        `$'\r': command not found`，而且报得莫名其妙
+#
+# 这里用 eol= 钉死，不依赖每台机器的 core.autocrlf（本机是 true，正是会把
+# .sh 检出成 CRLF 的那种配置）。
+
+* text=auto
+
+*.sh    text eol=lf
+# systemd 单元与 drop-in：值里混入 \r 会让 Environment/ExecStart 失效
+#   （2026-12-11：zzz-ai.conf 的 DDCJ_MIPI_ROTATE=180 若带 \r，qEnvironmentVariableIntValue 解不出来）
+*.conf    text eol=lf
+*.service text eol=lf
+# 板端 rc.local 没有扩展名，不匹配 *.sh —— 被 autocrlf 检出成 CRLF 后板上会
+#   报 "$'\r': command not found"，rc-local.service 直接 failed（2026-12-11 踩到）
+rc.local            text eol=lf
+bsp/rootfs-payload/etc/rc.local  text eol=lf
+*.py    text eol=lf
+*.bsh   text eol=lf
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+*.md    text eol=lf
+*.qml   text eol=lf
+*.js    text eol=lf
+*.cpp   text eol=lf
+*.cc    text eol=lf
+*.h     text eol=lf
+*.pro   text eol=lf
+*.pri   text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.txt   text eol=lf
+
+# 内核设备树/配置走 LF（要喂给 Linux 构建系统，CR 会进 dtb）
+*.dts   text eol=lf
+*.dtsi  text eol=lf
+
+# 给用户双击阅读的说明文件：保持 CRLF（老记事本不认纯 LF）
+说明.txt text eol=crlf
+*.csv   text eol=lf
+
+# 二进制：不许做任何行尾转换
+*.png   binary
+*.jpg   binary
+*.pdf   binary
+*.db    binary
+*.tgz   binary
+*.img   binary
+
+# 自身也按 LF 存（否则首行规则会被自己的 auto 规则绕回去）
+.gitattributes text eol=lf

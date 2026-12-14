@@ -1,0 +1,6 @@
+# U 盘分区插入/拔出自动挂载
+# ★ 2026-12-09 根因：udev 的 RUN+= 在 systemd-udevd 下不执行——udevadm test 能显示规则匹配、
+#   RUN 也打出来，但热插拔和 udevadm trigger 都没真正跑脚本（PATH 改成绝对路径也没用）。
+#   改用 ENV{SYSTEMD_WANTS} 让 systemd 起模板服务（svc 环境完整），实测 trigger 后能挂上。
+ACTION=="add", SUBSYSTEM=="block", KERNEL=="sd[a-z][0-9]", ENV{SYSTEMD_WANTS}+="usb-mount@%k.service"
+ACTION=="remove", SUBSYSTEM=="block", KERNEL=="sd[a-z][0-9]", ENV{SYSTEMD_WANTS}+="usb-umount@%k.service"

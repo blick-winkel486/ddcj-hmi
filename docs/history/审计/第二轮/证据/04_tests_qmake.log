@@ -1,0 +1,4 @@
+WORKING_DIRECTORY=/tmp/ddcj-r2-tests-1501d83-audit
+COMMAND: timeout 60s qmake /mnt/d/it/实习/电卫士/qt-app/tests/tests.pro
+Info: creating stash file /tmp/ddcj-r2-tests-1501d83-audit/.qmake.stash
+TEST_QMAKE_EXIT=0

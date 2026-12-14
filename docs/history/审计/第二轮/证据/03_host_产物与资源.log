@@ -1,0 +1,190 @@
+HOST_BUILD_DIR=/tmp/ddcj-r2-host-1501d83-audit
+-rwxr-xr-x 1 blickwinkel blickwinkel 19M Dec 12 11:12 /tmp/ddcj-r2-host-1501d83-audit/ddcj_terminal
+-rw-r--r-- 1 blickwinkel blickwinkel 85M Dec 12 11:11 /tmp/ddcj-r2-host-1501d83-audit/qrc_qml.cpp
+-rw-r--r-- 1 blickwinkel blickwinkel 18M Dec 12 11:12 /tmp/ddcj-r2-host-1501d83-audit/qrc_qml.o
+4aa6c62aed196ec525d8168966215107871018097857e8c9ffce80540231f511  /tmp/ddcj-r2-host-1501d83-audit/ddcj_terminal
+/tmp/ddcj-r2-host-1501d83-audit/ddcj_terminal: ELF 64-bit LSB pie executable, x86-64, version 1 (GNU/Linux), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=f451710b19c2ea26993c758546beb8ab5fbbd137, for GNU/Linux 3.2.0, not stripped
+/tmp/ddcj-r2-host-1501d83-audit/qrc_qml.o:     ELF 64-bit LSB relocatable, x86-64, version 1 (SYSV), not stripped
+=== ELF header ===
+ELF Header:
+  Magic:   7f 45 4c 46 02 01 01 03 00 00 00 00 00 00 00 00 
+  Class:                             ELF64
+  Data:                              2's complement, little endian
+  Version:                           1 (current)
+  OS/ABI:                            UNIX - GNU
+  ABI Version:                       0
+  Type:                              DYN (Position-Independent Executable file)
+  Machine:                           Advanced Micro Devices X86-64
+  Version:                           0x1
+  Entry point address:               0x35540
+  Start of program headers:          64 (bytes into file)
+  Start of section headers:          19838056 (bytes into file)
+  Flags:                             0x0
+  Size of this header:               64 (bytes)
+  Size of program headers:           56 (bytes)
+  Number of program headers:         13
+  Size of section headers:           64 (bytes)
+  Number of section headers:         34
+  Section header string table index: 33
+=== dynamic section ===
+
+Dynamic section at offset 0x1290770 contains 37 entries:
+  Tag        Type                         Name/Value
+ 0x0000000000000001 (NEEDED)             Shared library: [libQt5Quick.so.5]
+ 0x0000000000000001 (NEEDED)             Shared library: [libQt5Gui.so.5]
+ 0x0000000000000001 (NEEDED)             Shared library: [libQt5Qml.so.5]
+ 0x0000000000000001 (NEEDED)             Shared library: [libQt5Network.so.5]
+ 0x0000000000000001 (NEEDED)             Shared library: [libQt5Sql.so.5]
+ 0x0000000000000001 (NEEDED)             Shared library: [libQt5Core.so.5]
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]
+ 0x000000000000000c (INIT)               0x15000
+ 0x000000000000000d (FINI)               0x1039b4
+ 0x0000000000000019 (INIT_ARRAY)         0x128f2d0
+ 0x000000000000001b (INIT_ARRAYSZ)       40 (bytes)
+ 0x000000000000001a (FINI_ARRAY)         0x128f2f8
+ 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)
+ 0x000000006ffffef5 (GNU_HASH)           0x3b0
+ 0x0000000000000005 (STRTAB)             0x43d0
+ 0x0000000000000006 (SYMTAB)             0x440
+ 0x000000000000000a (STRSZ)              22160 (bytes)
+ 0x000000000000000b (SYMENT)             24 (bytes)
+ 0x0000000000000015 (DEBUG)              0x0
+ 0x0000000000000003 (PLTGOT)             0x1291a00
+ 0x0000000000000002 (PLTRELSZ)           13536 (bytes)
+ 0x0000000000000014 (PLTREL)             RELA
+ 0x0000000000000017 (JMPREL)             0x10c30
+ 0x0000000000000007 (RELA)               0xa210
+ 0x0000000000000008 (RELASZ)             27168 (bytes)
+ 0x0000000000000009 (RELAENT)            24 (bytes)
+ 0x000000000000001e (FLAGS)              BIND_NOW
+ 0x000000006ffffffb (FLAGS_1)            Flags: NOW PIE
+ 0x000000006ffffffe (VERNEED)            0x9fb0
+ 0x000000006fffffff (VERNEEDNUM)         11
+ 0x000000006ffffff0 (VERSYM)             0x9a60
+ 0x000000006ffffff9 (RELACOUNT)          670
+ 0x0000000000000000 (NULL)               0x0
+=== host ldd ===
+	linux-vdso.so.1 (0x000073f0b8b8c000)
+	libQt5Quick.so.5 => /lib/x86_64-linux-gnu/libQt5Quick.so.5 (0x000073f0b7200000)
+	libQt5Gui.so.5 => /lib/x86_64-linux-gnu/libQt5Gui.so.5 (0x000073f0b6a00000)
+	libQt5Qml.so.5 => /lib/x86_64-linux-gnu/libQt5Qml.so.5 (0x000073f0b6400000)
+	libQt5Network.so.5 => /lib/x86_64-linux-gnu/libQt5Network.so.5 (0x000073f0b6254000)
+	libQt5Sql.so.5 => /lib/x86_64-linux-gnu/libQt5Sql.so.5 (0x000073f0b8b34000)
+	libQt5Core.so.5 => /lib/x86_64-linux-gnu/libQt5Core.so.5 (0x000073f0b5c00000)
+	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x000073f0b5800000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000073f0b7117000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000073f0b8b04000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000073f0b5400000)
+	/lib64/ld-linux-x86-64.so.2 (0x000073f0b8b8e000)
+	libQt5QmlModels.so.5 => /lib/x86_64-linux-gnu/libQt5QmlModels.so.5 (0x000073f0b6974000)
+	libGL.so.1 => /lib/x86_64-linux-gnu/libGL.so.1 (0x000073f0b68ed000)
+	libpng16.so.16 => /lib/x86_64-linux-gnu/libpng16.so.16 (0x000073f0b8aca000)
+	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x000073f0b8aae000)
+	libharfbuzz.so.0 => /lib/x86_64-linux-gnu/libharfbuzz.so.0 (0x000073f0b5af3000)
+	libmd4c.so.0 => /lib/x86_64-linux-gnu/libmd4c.so.0 (0x000073f0b8a9c000)
+	libgssapi_krb5.so.2 => /lib/x86_64-linux-gnu/libgssapi_krb5.so.2 (0x000073f0b77ac000)
+	libdouble-conversion.so.3 => /lib/x86_64-linux-gnu/libdouble-conversion.so.3 (0x000073f0b7797000)
+	libicui18n.so.74 => /lib/x86_64-linux-gnu/libicui18n.so.74 (0x000073f0b5000000)
+	libicuuc.so.74 => /lib/x86_64-linux-gnu/libicuuc.so.74 (0x000073f0b4c00000)
+	libpcre2-16.so.0 => /lib/x86_64-linux-gnu/libpcre2-16.so.0 (0x000073f0b61c8000)
+	libzstd.so.1 => /lib/x86_64-linux-gnu/libzstd.so.1 (0x000073f0b5746000)
+	libglib-2.0.so.0 => /lib/x86_64-linux-gnu/libglib-2.0.so.0 (0x000073f0b4eb7000)
+	libGLdispatch.so.0 => /lib/x86_64-linux-gnu/libGLdispatch.so.0 (0x000073f0b568e000)
+	libGLX.so.0 => /lib/x86_64-linux-gnu/libGLX.so.0 (0x000073f0b68ba000)
+	libfreetype.so.6 => /lib/x86_64-linux-gnu/libfreetype.so.6 (0x000073f0b4b34000)
+	libgraphite2.so.3 => /lib/x86_64-linux-gnu/libgraphite2.so.3 (0x000073f0b6894000)
+	libkrb5.so.3 => /lib/x86_64-linux-gnu/libkrb5.so.3 (0x000073f0b4a6b000)
+	libk5crypto.so.3 => /lib/x86_64-linux-gnu/libk5crypto.so.3 (0x000073f0b619c000)
+	libcom_err.so.2 => /lib/x86_64-linux-gnu/libcom_err.so.2 (0x000073f0b7791000)
+	libkrb5support.so.0 => /lib/x86_64-linux-gnu/libkrb5support.so.0 (0x000073f0b7784000)
+	libicudata.so.74 => /lib/x86_64-linux-gnu/libicudata.so.74 (0x000073f0b2c00000)
+	libpcre2-8.so.0 => /lib/x86_64-linux-gnu/libpcre2-8.so.0 (0x000073f0b5366000)
+	libX11.so.6 => /lib/x86_64-linux-gnu/libX11.so.6 (0x000073f0b2ac2000)
+	libbz2.so.1.0 => /lib/x86_64-linux-gnu/libbz2.so.1.0 (0x000073f0b7103000)
+	libbrotlidec.so.1 => /lib/x86_64-linux-gnu/libbrotlidec.so.1 (0x000073f0b6886000)
+	libkeyutils.so.1 => /lib/x86_64-linux-gnu/libkeyutils.so.1 (0x000073f0b777b000)
+	libresolv.so.2 => /lib/x86_64-linux-gnu/libresolv.so.2 (0x000073f0b618a000)
+	libxcb.so.1 => /lib/x86_64-linux-gnu/libxcb.so.1 (0x000073f0b5aca000)
+	libbrotlicommon.so.1 => /lib/x86_64-linux-gnu/libbrotlicommon.so.1 (0x000073f0b5aa7000)
+	libXau.so.6 => /lib/x86_64-linux-gnu/libXau.so.6 (0x000073f0b70fd000)
+	libXdmcp.so.6 => /lib/x86_64-linux-gnu/libXdmcp.so.6 (0x000073f0b6182000)
+	libbsd.so.0 => /lib/x86_64-linux-gnu/libbsd.so.0 (0x000073f0b5a91000)
+	libmd.so.0 => /lib/x86_64-linux-gnu/libmd.so.0 (0x000073f0b6173000)
+=== qmake resource and optional-feature rules ===
+85:		/mnt/d/it/实习/电卫士/qt-app/src/backend/write_txn.cpp qrc_qml.cpp \
+131:		qrc_qml.o \
+512:compiler_rcc_make_all: qrc_qml.cpp
+514:	-$(DEL_FILE) qrc_qml.cpp
+515:qrc_qml.cpp: /mnt/d/it/实习/电卫士/qt-app/qml.qrc \
+516:		/usr/lib/qt5/bin/rcc \
+578:	/usr/lib/qt5/bin/rcc -name qml /mnt/d/it/实习/电卫士/qt-app/qml.qrc -o qrc_qml.cpp
+900:qrc_qml.o: qrc_qml.cpp 
+901:	$(CXX) -c $(CXXFLAGS) $(INCPATH) -o qrc_qml.o qrc_qml.cpp
+=== qrc entries ===
+/mnt/d/it/实习/电卫士/qt-app/src/qml/BottomNav.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/FaceAuthDialog.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/main.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/StatusDot.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/MetalBand.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/QmlUtils.js
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/CameraPreview.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/StatusBit.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/GaugeRing.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Select.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/RecordsNav.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Kpi.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/TappableCard.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Tabs.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Toggle.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/EmptyState.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/KeyPad.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Btn.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Chip.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/ToastBar.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/ShotDriver.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Input.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Icon.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/PageHeader.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/DataSubNav.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Panel.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/BoundSelect.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Stepper.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/DialogCard.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/BoundToggle.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/SoftKeyboard.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/StatusPill.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/SegChips.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/PageBase.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/TrendStrip.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/components/Card.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/TempMonitor.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/Infrared.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/ParamSettings.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/SmokeMonitor.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/EventTraceCard.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/VideoPage.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/TrendPage.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/SecurityOps.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/SystemCheck.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/PartialDischarge.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/MechChar.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/FileManager.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/EventBoardRecordsCard.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/EventLog.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/DeviceStatus.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/ArcProtect.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/EventAuditCard.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/FaceLibrary.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/SystemHome.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/EnvMonitor.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/DataHome.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/RecordPlayback.qml
+/mnt/d/it/实习/电卫士/qt-app/src/qml/pages/PrimaryDiagram.qml
+/mnt/d/it/实习/电卫士/qt-app/assets/tex/grid_40.png
+/mnt/d/it/实习/电卫士/qt-app/assets/fonts/NotoSansSC-VF.ttf
+=== source objects ===
+object_count=46

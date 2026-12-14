@@ -1,0 +1,290 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Qt 应用代码组织：有哪些模块，它们怎么拼起来</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;color:#1f2329;line-height:1.7;margin:0}
+.cover{background:linear-gradient(135deg,#1b3a5b,#2e6da4);color:#fff;padding:64px 56px;margin-bottom:0}
+.cover .kicker{letter-spacing:3px;opacity:.8;font-size:13px}
+.cover h1{font-size:32px;margin:12px 0 8px;border:none;color:#fff}
+.cover .sub{opacity:.9;font-size:15px}
+.cover .meta{opacity:.7;font-size:13px;margin-top:18px}
+.layout{display:flex;align-items:flex-start}
+.toc{position:sticky;top:0;width:250px;min-width:250px;height:100vh;overflow:auto;padding:28px 18px;background:#f6f8fa;border-right:1px solid #e6e9ed}
+.toc h4{font-size:12px;color:#8a94a6;letter-spacing:1px;margin:0 0 10px}
+.toc ul{list-style:none;margin:0;padding:0;font-size:13px}
+.toc li{margin:6px 0}
+.toc li.part{margin:14px 0 4px;font-weight:700;border-top:1px solid #e6e9ed;padding-top:10px}
+.toc li.part:first-child{border-top:none;padding-top:0}
+.toc a{color:#3a4558;text-decoration:none}
+.toc a:hover{color:#2e6da4}
+.content{flex:1;padding:40px 56px;max-width:1080px}
+h1{font-size:27px;border-bottom:3px solid #2e6da4;padding-bottom:10px;scroll-margin-top:16px}
+h2{font-size:21px;margin-top:42px;color:#1b3a5b;border-left:4px solid #2e6da4;padding-left:12px;scroll-margin-top:16px}
+h3{font-size:17px;margin-top:28px;color:#2e6da4}
+h4{font-size:15px;margin-top:20px;color:#2c3e50}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:13.5px}
+th,td{border:1px solid #dde3ea;padding:8px 11px;text-align:left;vertical-align:top}
+th{background:#eef3f8;font-weight:600;color:#1b3a5b}
+tr:nth-child(even) td{background:#fafbfc}
+pre.code{background:#1e2733;color:#d6e2f0;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.55;font-family:'SFMono-Regular',Consolas,monospace}
+blockquote{background:#fff8e6;border-left:4px solid #f0b400;padding:10px 16px;margin:14px 0;color:#6b5a18;font-size:14px}
+ul{margin:10px 0;padding-left:24px}
+li{margin:5px 0}
+p{margin:10px 0}
+code{background:#eef1f4;padding:1px 5px;border-radius:4px;font-size:13px;font-family:'SFMono-Regular',Consolas,monospace}
+strong{color:#1b3a5b}
+@media print{body{font-size:11px}.toc{display:none}.cover{page-break-after:always}.content{padding:0;max-width:none}h2{page-break-before:auto}}
+</style></head><body>
+<div class="cover"><div class="kicker">电卫士 · Qt 应用</div>
+<h1>Qt 应用代码组织：有哪些模块，它们怎么拼起来</h1><div class="sub"></div>
+<div class="meta"></div></div>
+<div class="layout"><nav class="toc"><h4>目录</h4><ul><li class="part"><a href="#Qt应用代码组织有哪些模块它们怎么拼起来">Qt 应用代码组织：有哪些模块，它们怎么拼起来</a></li><li><a href="#怎么读">怎么读</a></li><li class="part"><a href="#一全貌">一、全貌</a></li><li><a href="#11规模">1.1 规模</a></li><li><a href="#12一句话结构">1.2 一句话结构</a></li><li><a href="#13三条组织原则">1.3 三条组织原则</a></li><li class="part"><a href="#二目录组织">二、目录组织</a></li><li class="part"><a href="#三模块清单">三、模块清单</a></li><li><a href="#31装配层1个">3.1 装配层（1 个）</a></li><li><a href="#32领域模型2个">3.2 领域模型（2 个）</a></li><li><a href="#33通信协议2个">3.3 通信协议（2 个）</a></li><li><a href="#34子系统门面从服务5个">3.4 子系统门面 + 从服务（5 个）</a></li><li><a href="#35存储与留痕4个全部是同一个动作的不同视角">3.5 存储与留痕（4 个，全部是「同一个动作的不同视角」）</a></li><li><a href="#36多媒体与AI3个">3.6 多媒体与 AI（3 个）</a></li><li><a href="#37契约与工具3个纯头文件">3.7 契约与工具（3 个纯头文件）</a></li><li class="part"><a href="#四依赖方向">四、依赖方向</a></li><li><a href="#41谁可以调谁">4.1 谁可以调谁</a></li><li><a href="#42三条禁令">4.2 三条禁令</a></li><li><a href="#43演进方式先加门面再拆里面">4.3 演进方式：先加门面，再拆里面</a></li><li class="part"><a href="#五装配AppCore">五、装配：AppCore</a></li><li><a href="#51它做三件事">5.1 它做三件事</a></li><li><a href="#52对QML只开6个口">5.2 对 QML 只开 6 个口</a></li><li><a href="#53为什么不让QML直接干活">5.3 为什么不让 QML 直接干活</a></li><li class="part"><a href="#六模块之间的四种通信方式">六、模块之间的四种通信方式</a></li><li class="part"><a href="#七两条端到端链路">七、两条端到端链路</a></li><li><a href="#71读从寄存器到屏幕">7.1 读：从寄存器到屏幕</a></li><li><a href="#72写从一次点击到一次留痕">7.2 写：从一次点击到一次留痕</a></li><li class="part"><a href="#八QML层怎么组织">八、QML 层怎么组织</a></li><li><a href="#81五层">8.1 五层</a></li><li><a href="#82两个关键决定">8.2 两个关键决定</a></li><li><a href="#83页面清单14个">8.3 页面清单（14 个）</a></li><li><a href="#84导航一个字符串串起三处">8.4 导航：一个字符串串起三处</a></li><li><a href="#85认证与执行分离">8.5 认证与执行分离</a></li><li><a href="#86配色单点">8.6 配色单点</a></li><li class="part"><a href="#九存储组织">九、存储组织</a></li><li><a href="#91三个SQLite库各管一件事">9.1 三个 SQLite 库，各管一件事</a></li><li><a href="#92文件与目录约定">9.2 文件与目录约定</a></li><li class="part"><a href="#十线程与定时器">十、线程与定时器</a></li><li><a href="#101线程">10.1 线程</a></li><li><a href="#102定时器">10.2 定时器</a></li><li class="part"><a href="#十一加东西改哪里">十一、加东西改哪里</a></li><li><a href="#111加一个遥测点">11.1 加一个遥测点</a></li><li><a href="#112加一个页面">11.2 加一个页面</a></li><li><a href="#113加一个危险操作">11.3 加一个危险操作</a></li><li><a href="#114加一张表一类记录">11.4 加一张表 / 一类记录</a></li><li class="part"><a href="#十二这套组织的代价诚实清单">十二、这套组织的代价（诚实清单）</a></li><li class="part"><a href="#附录文件清单">附录：文件清单</a></li><li><a href="#AC18个模块">A. C++（18 个模块）</a></li><li><a href="#BQML21个文件4006行">B. QML（21 个文件 / 4,006 行）</a></li></ul></nav>
+<div class="content"><h1 id="Qt应用代码组织有哪些模块它们怎么拼起来">Qt 应用代码组织：有哪些模块，它们怎么拼起来</h1>
+<blockquote>这份文档只回答三个问题：<strong>里面有哪些模块</strong>、<strong>模块之间怎么组织</strong>、<strong>要改东西时动哪里</strong>。</blockquote>
+<blockquote>不逐段讲代码怎么写。想看某一行的实现，去看同目录下的《QML 界面层代码解读》《Qt Modbus 主站代码逐行解析》《DDCJ 后端核心模块代码解读》——那几份是放大镜，这份是地图。</blockquote>
+<p>---</p>
+<h2 id="怎么读">怎么读</h2>
+<table><tr><th>你关心的问题</th><th>看哪一节</th></tr><tr><td>这个工程到底有多少东西、分成几层</td><td>§1 全貌</td></tr><tr><td>文件都放在哪、为什么这么放</td><td>§2 目录组织</td></tr><tr><td>有哪些模块、各自管什么、不管什么</td><td>§3 模块清单</td></tr><tr><td>谁能调谁、为什么不能反过来</td><td>§4 依赖方向</td></tr><tr><td>那么多对象是谁创建、谁接线的</td><td>§5 装配：AppCore</td></tr><tr><td>模块之间靠什么说话</td><td>§6 四种通信方式</td></tr><tr><td>一个数据从设备到屏幕经过谁</td><td>§7 两条端到端链路</td></tr><tr><td>界面层内部怎么组织</td><td>§8 QML 层</td></tr><tr><td>数据落在哪</td><td>§9 存储组织</td></tr><tr><td>哪些东西在后台跑</td><td>§10 线程与定时器</td></tr><tr><td>加一个功能要动几个文件</td><td>§11 改动路径</td></tr><tr><td>这套组织有什么代价</td><td>§12 已知的欠账</td></tr></table>
+<p>---</p>
+<h1 id="一全貌">一、全貌</h1>
+<h2 id="11规模">1.1 规模</h2>
+<table><tr><th>部分</th><th>数量</th><th>行数</th></tr><tr><td>C++ 模块（<code>src/backend/</code>）</td><td>18 个类 + 3 个纯头文件</td><td>11,177</td></tr><tr><td>程序入口（<code>src/main.cpp</code>）</td><td>1</td><td>200</td></tr><tr><td>QML 界面（<code>src/qml/</code>）</td><td>21 个文件</td><td>4,006</td></tr><tr><td><strong>合计</strong></td><td></td><td><strong>约 15,400 行</strong></td></tr></table>
+<p>行数不是重点，重点是这些行<strong>分布在 19 个互不认识的类里</strong>，而不是堆在少数几个大文件里。</p>
+<h2 id="12一句话结构">1.2 一句话结构</h2>
+<pre class="code">
+                ┌──────────────────────────────┐
+   界面          │  src/qml/  21 个 .qml        │  只管画和点
+                └───────────────┬──────────────┘
+                                │ 只认 AppCore 这一个入口
+                ┌───────────────▼──────────────┐
+   装配          │  AppCore                      │  建对象 + 接线 + 定时器
+                └───────────────┬──────────────┘
+        ┌───────────┬───────────┼───────────┬────────────┐
+        ▼           ▼           ▼           ▼            ▼
+   领域模型      子系统门面    通信协议    存储与留痕    多媒体/AI
+   SwitchBoard  Subsystem   Modbus      History      VideoView
+   InfoParse    Record      Manager     Audit        AiVision
+                Media       Modbus      OpTrace      Inference
+                Face        Client      LogSys
+                EventDecode
+        │           │           │           │            │
+        └───────────┴───────────┴───────────┴────────────┘
+                                │
+                ┌───────────────▼──────────────┐
+   设备/系统     │  点表寄存器 · SQLite · 文件 · 摄像头 / RKNN  │
+                └──────────────────────────────┘
+</pre>
+<h2 id="13三条组织原则">1.3 三条组织原则</h2>
+<ul><li class='ol'><strong>重活在 C++，QML 不做业务判断。</strong></li></ul>
+<p>   阈值判断、告警、越限、三态判定都在 C++ 一处完成，QML 只按结果上色。</p>
+<p>   否则会出现「屏上告警、主板不告警」的分裂——同一套阈值存在两处，改一处必错一处。</p>
+<ul><li class='ol'><strong>一个类一个职责，边界用「它不做什么」来写。</strong></li></ul>
+<p>   每个模块头文件的注释第一段都在说「为什么单独抽这一层」，反过来说就是「别人不该干这件事」。</p>
+<ul><li class='ol'><strong>装配集中在一处，模块之间不互相 new。</strong></li></ul>
+<p>   <code>AppCore</code> 是唯一的接线员；<code>main.cpp</code> 只做启动，不碰业务。</p>
+<p>---</p>
+<h1 id="二目录组织">二、目录组织</h1>
+<pre class="code">
+qt-app/
+├── qt-app.pro              构建清单：源文件、qml.qrc、GStreamer 条件编译
+├── qml.qrc                 全部 QML 打进二进制（部署只需一个可执行文件）
+├── src/
+│   ├── main.cpp            入口：日志 → 信号 → 建 AppCore → 起 QML 引擎
+│   ├── backend/            全部 C++ 业务，18 个类 + 3 个契约头
+│   │   ├── backend.h       聚合 include（只为兼容 main.cpp 的老写法）
+│   │   ├── backend_util.h  跨模块纯函数（路径、格式化、CSV 转义）
+│   │   ├── point_table.h   寄存器地址常量，只有地址没有实现
+│   │   └── *.h / *.cpp     一个类一对
+│   └── qml/
+│       ├── main.qml        窗口骨架：顶栏 / 页面宿主 / 抽屉 / 熄屏 / 认证
+│       ├── BottomNav.qml   底部 5 个一级入口
+│       ├── FaceAuthDialog.qml  人脸认证弹层
+│       ├── components/     4 个通用零件
+│       └── pages/          14 个页面
+└── tests/                  纯函数单测（info_parse、modbusclient 的 CRC 与切帧）
+</pre>
+<p>几条落地规则：</p>
+<table><tr><th>规则</th><th>为什么</th></tr><tr><td>一个类一对 <code>.h/.cpp</code></td><td>改一个模块只编一个单元；拆分前是几个几千行的巨型文件，改一行全量重编</td></tr><tr><td><code>backend.h</code> 只是聚合 include</td><td>保留它是为了让 <code>main.cpp</code> 的 <code>#include &quot;backend.h&quot;</code> 不用改；<strong>新代码必须 direct include 具体模块头</strong>，否则拆文件白拆</td></tr><tr><td><code>backend_util.h</code> 只放「两个以上模块都用」的纯函数</td><td>一旦变成杂物间，拆分的收益会被抵消</td></tr><tr><td><code>point_table.h</code> 只放地址常量</td><td>点表是唯一数据契约，改点表=只改这一个文件，跑快照脚本看影响面</td></tr><tr><td>QML 全部进 <code>.qrc</code></td><td>板上部署只需一个可执行文件，不存在「资源丢了一个文件界面空白」</td></tr></table>
+<p>---</p>
+<h1 id="三模块清单">三、模块清单</h1>
+<p>按职责分 6 组。<strong>每组的边界都是「不做什么」划出来的。</strong></p>
+<h2 id="31装配层1个">3.1 装配层（1 个）</h2>
+<table><tr><th>模块</th><th>文件</th><th>行数</th><th>干什么</th><th>不做什么</th></tr><tr><td><code>AppCore</code></td><td>app_core.h/.cpp</td><td>94 / 970</td><td>建 6 个子对象、连信号、起定时器；对外暴露 <code>model / modbus / inference / subsys / history / audit</code> 六个属性</td><td>不做具体业务计算。它是插座，不是电器</td></tr></table>
+<h2 id="32领域模型2个">3.2 领域模型（2 个）</h2>
+<table><tr><th>模块</th><th>文件</th><th>行数</th><th>干什么</th><th>不做什么</th></tr><tr><td><code>SwitchBoardModel</code></td><td>switchboard_model.h/.cpp</td><td>311 / 1376</td><td>一次图 + 装置状态 + 控制下发。所有控制槽都对应点表里的线圈或寄存器</td><td>不组帧、不碰 socket。它说「要合这个闸」，由 Modbus 层去执行</td></tr><tr><td><code>InfoParse</code></td><td>info_parse.h/.cpp</td><td>66 / 136</td><td>纯函数：寄存器数组 → 物理量/布尔。可被单测直接喂数据断言</td><td>不持成员、不发信号、不做状态机。有状态的掩码和告警上升沿留给调用方</td></tr></table>
+<blockquote><code>InfoParse</code> 单独抽出来的理由值得记：点表改址或位定义调整时，<strong>错的不是编译，是界面上的数字</strong>。抽出来之后改完跑单测就知道有没有把 0x0107 读成湿度。</blockquote>
+<h2 id="33通信协议2个">3.3 通信协议（2 个）</h2>
+<table><tr><th>模块</th><th>文件</th><th>行数</th><th>干什么</th><th>不做什么</th></tr><tr><td><code>ModbusManager</code></td><td>modbus_manager.h/.cpp</td><td>85 / 281</td><td>业务调度：按分区拆包下发、四个定时器切开总线时间、记录区分片与熔断、写回执带原因</td><td>不组帧，只决定「什么时候发什么」</td></tr><tr><td><code>ModbusClient</code></td><td>modbusclient.h/.cpp</td><td>228 / 709</td><td>请求队列 / 超时 / 异常码 / 串行化；传输层可插拔（TCP 的 MBAP / RTU 的 CRC16+termios）</td><td>不掺业务语义，只保证「一帧一事务」</td></tr></table>
+<p>传输层是这里的组织要点：<code>ModbusClient</code> 只认抽象 Transport，<code>ModbusTcpTransport</code> 和 <code>ModbusRtuTransport</code> 各自组帧。所以<strong>先跑 TCP 再换 RTU 不用改上层</strong>。</p>
+<h2 id="34子系统门面从服务5个">3.4 子系统门面 + 从服务（5 个）</h2>
+<p><code>SubsystemModel</code> 是这一组的门面，内部拆成 4 块，<strong>对外 API 一个没变</strong>——这是这个项目里最典型的「组织演进」方式。</p>
+<table><tr><th>模块</th><th>文件</th><th>行数</th><th>干什么</th><th>备注</th></tr><tr><td><code>SubsystemModel</code>（门面）</td><td>subsystem_model.h/.cpp</td><td>202 / 495</td><td>局放 / 环境 / 记录区 / 视频 / 录像 / 文件 / 人脸库 / 设置，统一从这里转发</td><td>QML 只认它，拆内部实现时页面零改动</td></tr><tr><td><code>RecordStore</code></td><td>record_store.h/.cpp</td><td>43 / 138</td><td>屏侧列表 + 原始块 + 布局解析</td><td>字段排布走 JSON 布局；没配就显示原始字，不猜</td></tr><tr><td><code>MediaStore</code></td><td>media_store.h/.cpp</td><td>132 / 1424</td><td>两路 IPC 通道、RTSP、录像/告警短录、抓图、配额裁剪、U 盘导出、抽帧</td><td>抽帧/导出走后台线程；录像收尾必须 SIGINT 等 EOS</td></tr><tr><td><code>FaceService</code></td><td>face_service.h/.cpp</td><td>64 / 336</td><td>人脸采集 + 1:N 比对，异步</td><td>后台只算特征，入库回主线程</td></tr><tr><td><code>EventDecode</code></td><td>eventdecode.h/.cpp</td><td>66 / 290</td><td>0x0200 / 0x0D00 记录区解包骨架</td><td>只读真数据 + 按可配布局解释；主板没给格式就不假装知道</td></tr></table>
+<h2 id="35存储与留痕4个全部是同一个动作的不同视角">3.5 存储与留痕（4 个，全部是「同一个动作的不同视角」）</h2>
+<table><tr><th>模块</th><th>文件</th><th>行数</th><th>记什么</th><th>用途</th></tr><tr><td><code>HistoryStore</code></td><td>history_store.h/.cpp</td><td>67 / 399</td><td>温度时序：1s 采样进内存，整分钟一个事务落 raw；三级 rollup</td><td>报表、曲线（点表里没有历史寄存器，必须屏侧自建）</td></tr><tr><td><code>AuditLog</code></td><td>auditlog.h/.cpp</td><td>115 / 428</td><td><strong>终态</strong>：谁、何时、对什么、做了什么、成没成，一条操作一条</td><td>追责、整表导出</td></tr><tr><td><code>OpTrace</code></td><td>optrace.h/.cpp</td><td>52 / 208</td><td><strong>过程</strong>：这次操作经过哪几段、每段耗时、卡在哪</td><td>「按了没反应」的定位</td></tr><tr><td><code>LogSys</code></td><td>logsys.h/.cpp</td><td>35 / 298</td><td>运行日志：时间戳 / 级别 / 模块 / 滚动</td><td>现场复盘</td></tr></table>
+<blockquote>审计与轨迹分开是<strong>故意的</strong>：一条操作如果先记「已下发」再记「已生效」，日志里就是两条，追溯时会误以为操作了两次。所以审计只记终态，过程留给 OpTrace。</blockquote>
+<h2 id="36多媒体与AI3个">3.6 多媒体与 AI（3 个）</h2>
+<table><tr><th>模块</th><th>文件</th><th>行数</th><th>干什么</th><th>关键约束</th></tr><tr><td><code>VideoView</code></td><td>videoview.h/.cpp</td><td>136 / 497</td><td>自己画视频：appsink → QImage → QQuickPaintedItem</td><td>板上没有 qmlglsink，所以不用 VideoOutput；没接 IPC 时走彩条并<strong>在界面标出来</strong></td></tr><tr><td><code>AiVision</code></td><td>aivision.h/.cpp</td><td>122 / 1122</td><td>取帧 + 人脸检测（RKNN）</td><td>优先复用预览那一帧，不新开 RTSP 会话（这颗 IPC 只给两路）；换 MIPI 只改 <code>grabFrame()</code></td></tr><tr><td><code>InferenceManager</code></td><td>inference_manager.h/.cpp</td><td>117 / 240</td><td>推理线程 / 模型加载 / sim 标记</td><td>跑在独立线程 <code>ai-infer</code>；比对查库必须回主线程；没模型如实标 sim</td></tr></table>
+<h2 id="37契约与工具3个纯头文件">3.7 契约与工具（3 个纯头文件）</h2>
+<table><tr><th>文件</th><th>内容</th><th>规则</th></tr><tr><td><code>point_table.h</code></td><td>全部寄存器地址与线圈编号</td><td>只放常量，不放实现；点表是最硬的契约</td></tr><tr><td><code>backend_util.h</code></td><td>路径、文本、格式化等纯函数</td><td>只放跨模块共用的</td></tr><tr><td><code>backend.h</code></td><td>聚合 include</td><td>只作兼容层，新代码别从这借类型</td></tr></table>
+<p>---</p>
+<h1 id="四依赖方向">四、依赖方向</h1>
+<h2 id="41谁可以调谁">4.1 谁可以调谁</h2>
+<pre class="code">
+main.cpp
+  └→ AppCore ──────────────┬→ SwitchBoardModel ─→ ModbusManager ─→ ModbusClient ─→ Transport
+                           ├→ SubsystemModel ─→ RecordStore / MediaStore / FaceService ─→ FaceStore
+                           ├→ HistoryStore
+                           ├→ AuditLog
+                           ├→ OpTrace
+                           └→ InferenceManager ─→ AiVision ─→ VideoView（借当前帧）
+
+横切（谁都能用，且它们不认识任何人）：
+  InfoParse（纯函数） · EventDecode（纯解析） · LogSys（全局消息处理） · point_table · backend_util
+</pre>
+<h2 id="42三条禁令">4.2 三条禁令</h2>
+<ul><li class='ol'><strong>QML 不许越过 AppCore。</strong> 页面里没有文件 IO、没有 socket、没有 SQL。</li><li class='ol'><strong>下层不许回头调上层。</strong> 存储模块不会 <code>emit</code> 给页面，它只提供结果；由 AppCore 或模型去取。</li><li class='ol'><strong>同层模块不许互相持有。</strong> 需要协作就走 AppCore 转发的信号，或者走共同的落地数据（数据库/文件）。</li></ul>
+<h2 id="43演进方式先加门面再拆里面">4.3 演进方式：先加门面，再拆里面</h2>
+<p><code>SubsystemModel</code> 原来是一个巨大的类，后来拆成 <code>RecordStore / MediaStore / FaceService</code>。</p>
+<p>但<strong>对外一个 API 都没动</strong>，QML 一行没改。这是这个工程里可复用的重构套路：</p>
+<blockquote>拆之前先确认「外面只认门面」，然后再拆。先拆外面会连带改 14 个页面。</blockquote>
+<p>---</p>
+<h1 id="五装配AppCore">五、装配：AppCore</h1>
+<h2 id="51它做三件事">5.1 它做三件事</h2>
+<table><tr><th>阶段</th><th>动作</th></tr><tr><td>建对象</td><td>6 个子对象按依赖顺序 new：存储 → 模型 → 协议 → 服务；<code>VideoView</code>/<code>AiVision</code> 由引擎侧注册</td></tr><tr><td>接信号</td><td>把「模型要下发」接到「协议去执行」，把「认证请求」接到 QML，把「一次性结果」接到页面</td></tr><tr><td>起定时器</td><td>审计维护、轨迹空闲收尾、自检心跳等；<code>startAll()</code> 统一启动后台轮询</td></tr></table>
+<h2 id="52对QML只开6个口">5.2 对 QML 只开 6 个口</h2>
+<pre class="code">
+AppCore.model       → 一次图 / 装置状态 / 控制下发
+AppCore.modbus      → 通信诊断、通道配置
+AppCore.inference   → 人脸检测、安全帽、1:N
+AppCore.subsys      → 局放 / 环境 / 记录 / 视频 / 文件 / 人脸库 / 设置
+AppCore.history     → 温度历史曲线与导出
+AppCore.audit       → 操作记录、导出、清理
+</pre>
+<p>这 6 个属性都是 <code>CONSTANT</code>——对象生命周期跟着进程走，页面不需要创建也不需要销毁。</p>
+<p><strong>QML 里没有任何 <code>new</code> 一个 C++ 对象的写法</strong>，这是能放心拆 C++ 的前提。</p>
+<h2 id="53为什么不让QML直接干活">5.3 为什么不让 QML 直接干活</h2>
+<ul><li>QML 管不了线程：SQLite 连接、RKNN 调用、gst 进程都必须在特定线程。</li><li>QML 管不了生命周期：页面来回切，一 <code>new</code> 就漏。</li><li>QML 里的判断改不动：阈值、三态、告警全在 C++ 一处，改一次全站生效。</li></ul>
+<p>---</p>
+<h1 id="六模块之间的四种通信方式">六、模块之间的四种通信方式</h1>
+<table><tr><th>场景</th><th>机制</th><th>例子</th><th>规矩</th></tr><tr><td>持续状态</td><td><code>Q_PROPERTY</code> + <code>NOTIFY</code> + QML 绑定</td><td><code>deviceStatus</code>、<code>tempPoints</code>、<code>settings</code></td><td>状态整块替换（一秒一次），不逐个字段发通知</td></tr><tr><td>用户命令</td><td><code>public slots</code> / <code>Q_INVOKABLE</code></td><td><code>setManualOutput</code>、<code>exportFile</code>、<code>syncTimeToBoard</code></td><td>命令必须有返回值或回执，不能「发了就算」</td></tr><tr><td>一次性结果</td><td><code>signal</code> + <code>Connections</code></td><td><code>controlFeedback</code>、<code>faceRecognizeDone</code>、<code>previewReady</code></td><td>一次性结果不许用属性存，否则页面重建会看到旧结果</td></tr><tr><td>跨进程/跨重启</td><td>SQLite / 文件</td><td>历史、审计、录像、导出</td><td>写入方负责格式，读取方不许猜</td></tr></table>
+<p><strong>跨模块的三条硬约束</strong>（都踩过坑）：</p>
+<ul><li class='ol'><strong>跨线程一律 <code>QueuedConnection</code>。</strong> 后台线程只产出数据，不碰 UI、不碰库。</li><li class='ol'><strong>SQLite 连接归属创建它的线程。</strong> 三个人脸/历史/审计库都是主线程连接，AI 线程算完把结果丢回来入库。</li><li class='ol'><strong>模块之间只 <code>#include</code> 对方的头</strong>，不 include <code>.cpp</code>，也不为了省事从 <code>backend.h</code> 借类型。</li></ul>
+<p>---</p>
+<h1 id="七两条端到端链路">七、两条端到端链路</h1>
+<h2 id="71读从寄存器到屏幕">7.1 读：从寄存器到屏幕</h2>
+<pre class="code">
+ModbusManager 定时器（按分区错开）
+   → ModbusClient 入队（串行化，一帧一事务）
+      → Transport 组帧（TCP: MBAP / RTU: CRC16+termios）
+         → 主板应答 → 拆包 → 校验
+   → InfoParse 纯函数：寄存器 → 物理量 / 布尔
+   → SwitchBoardModel 写入属性 + 判三态/告警
+   → emit xxxChanged
+   → QML 绑定重算（页面只负责上色）
+</pre>
+<p>这条链上只有 <code>SwitchBoardModel</code> 有状态，其余都是无状态或只做转发。<strong>所以点表解析能单测，协议能单测，唯独状态机要靠联调。</strong></p>
+<h2 id="72写从一次点击到一次留痕">7.2 写：从一次点击到一次留痕</h2>
+<pre class="code">
+页面按钮
+ → requestAuth(操作名, 动作码)        ← 页面只能「申请」，拿不到执行权
+   → FaceAuthDialog：人脸 1:N 或密码兜底
+     → AppCore.executeAuth(动作码)
+       → SwitchBoardModel 槽：组批、串行下发
+         → ModbusManager 写线圈/寄存器
+           → 回执（1.5s 窗口）
+             → 3.5s 后回读确认
+               → AuditLog 记终态（一条）
+               → OpTrace 记过程（认证/动作/下发/回执/回读/审计 各段耗时）
+               → MediaStore 收尾录像
+</pre>
+<p>这条链一共穿过 6 个模块，但每个模块只知道自己那一段。<strong>把它们串起来的是「动作码」这一个字符串</strong>，不是模块之间的指针。</p>
+<p>---</p>
+<h1 id="八QML层怎么组织">八、QML 层怎么组织</h1>
+<h2 id="81五层">8.1 五层</h2>
+<table><tr><th>层</th><th>文件</th><th>职责</th></tr><tr><td>① 窗口层</td><td><code>main.qml</code></td><td>画布缩放 / 顶栏 / 底栏 / 抽屉 / 熄屏 / 提示条 / 认证挂载</td></tr><tr><td>② 宿主层</td><td><code>main.qml</code> 内的 <code>pageHost</code></td><td>14 个常驻 <code>Loader</code>，只决定「谁在台前」</td></tr><tr><td>③ 页面层</td><td><code>pages/*.qml</code>（14）</td><td>取数 → 渲染 → 交互 → 调 C++</td></tr><tr><td>④ 组件层</td><td><code>components/*.qml</code>（4）+ <code>BottomNav</code> + <code>FaceAuthDialog</code></td><td>真正复用的零件与独立交互单元</td></tr><tr><td>⑤ 契约层</td><td><code>AppCore</code> / <code>Theme</code> / <code>screenAvail*</code> / <code>DDCJ.Video</code></td><td>C++ 注入的全局入口</td></tr></table>
+<h2 id="82两个关键决定">8.2 两个关键决定</h2>
+<p><strong>① 14 个常驻 Loader，不用 StackView。</strong></p>
+<p><code>StackView.replace</code> 是销毁重建，板上实测切页阻塞：环境 51 ms / 装置 171 ms / 视频 237 / 测温 328，还会把滚动位置弹回顶部。</p>
+<p>改成 14 个 Loader 常驻、切页只改 <code>visible</code>，开销接近 0。代价用三招压回去：单页都轻（最大 546 行）、定时器统一 <code>running: page.visible</code>、首屏只建 1 页其余每 400 ms 建一个。</p>
+<p><strong>② 只抽 4 个组件。</strong></p>
+<p><code>PageHeader</code>、<code>StatusDot</code>、<code>StatusPill</code>、<code>StatusBit</code> 是「到处一样且长得完全一致」的零件。</p>
+<p>卡片、标签、按钮排布在各页有细微差别，硬抽会引入一堆参数，反而更难改。<strong>代价是样式分散（见 §12）。</strong></p>
+<h2 id="83页面清单14个">8.3 页面清单（14 个）</h2>
+<table><tr><th>页面</th><th>入口</th><th>一句话职责</th><th>主要数据来源</th><th>行数</th></tr><tr><td><code>PrimaryDiagram</code></td><td>底栏 1</td><td>一次系统图，实时潮流与开关位</td><td><code>model.primaryDiagram</code></td><td>249</td></tr><tr><td><code>DeviceStatus</code></td><td>底栏 2</td><td>装置状态与手动分合闸</td><td><code>model.deviceStatus</code> + 控制槽</td><td>274</td></tr><tr><td><code>TempMonitor</code></td><td>底栏 3</td><td>12 点无线测温与历史曲线</td><td><code>model.tempPoints</code> + <code>history</code></td><td>297</td></tr><tr><td><code>EnvMonitor</code></td><td>底栏 4</td><td>环境温湿度</td><td><code>subsys</code> 环境块</td><td>76</td></tr><tr><td><code>VideoPage</code></td><td>底栏 5</td><td>柜内 IPC 实时画面与录像</td><td><code>DDCJ.Video</code> + <code>subsys</code></td><td>219</td></tr><tr><td><code>PartialDischarge</code></td><td>抽屉</td><td>局放幅值/次数</td><td><code>subsys</code> 局放块</td><td>108</td></tr><tr><td><code>MechChar</code></td><td>抽屉</td><td>机械特性分合闸曲线</td><td><code>subsys</code></td><td>167</td></tr><tr><td><code>Infrared</code></td><td>抽屉（不在菜单）</td><td>红外测温点位</td><td><code>subsys</code></td><td>107</td></tr><tr><td><code>ArcProtect</code></td><td>抽屉</td><td>弧光保护状态</td><td><code>subsys</code></td><td>108</td></tr><tr><td><code>EventLog</code></td><td>抽屉</td><td>告警事件 / 操作记录 / 轨迹</td><td><code>subsys.records</code> + <code>audit</code> + <code>opTraces</code></td><td>546</td></tr><tr><td><code>ParamSettings</code></td><td>抽屉</td><td>参数读写与对时</td><td><code>model.settings</code></td><td>315</td></tr><tr><td><code>FaceLibrary</code></td><td>抽屉</td><td>人脸录入与删除</td><td><code>subsys</code> 人脸块</td><td>158</td></tr><tr><td><code>FileManager</code></td><td>抽屉</td><td>录像/导出文件与配额</td><td><code>subsys</code> 媒体块</td><td>405</td></tr><tr><td><code>SystemCheck</code></td><td>抽屉</td><td>五块自检（通信/时间/存储/可写/服务）</td><td><code>AppCore.selfCheck()</code></td><td>212</td></tr></table>
+<h2 id="84导航一个字符串串起三处">8.4 导航：一个字符串串起三处</h2>
+<pre class="code">
+底栏 Tab ─┐
+菜单项   ─┼→ goTo(section) → 关抽屉 / 设标题 / 复位熄屏 / 同步底栏高亮
+页面内跳转 ─┘                → 查 urlMap → pageHost.show(url) → 切 visible
+C++ 下发（0x0127）──────────┘
+</pre>
+<p>用字符串的好处：C++ 能直接下发中文段名，加页面只加表项。</p>
+<p>代价：<code>main.tabs</code>、<code>BottomNav</code> 的内联数组、<code>urlMap</code> 三处必须同名，<strong>写错不报错，点了没反应</strong>。</p>
+<h2 id="85认证与执行分离">8.5 认证与执行分离</h2>
+<p>页面只能 <code>requestAuth(操作名, 动作码)</code>，<strong>拿不到执行权</strong>；只有 <code>FaceAuthDialog</code> 通过之后，<code>executeAuth</code> 才认那几个动作码（<code>remoteTrip / noClose_on / noClose_off / listing_on / listing_off / selfcheck</code>）。</p>
+<p>QML 层没有绕过路径——这是这套界面里唯一一条「安全边界」，不是布局问题。</p>
+<h2 id="86配色单点">8.6 配色单点</h2>
+<p>所有颜色与关键尺寸在 <code>main.cpp</code> 里作为 <code>Theme</code> 注入，QML 只写 <code>Theme.primary</code>。</p>
+<p>改造前同一批色值在 19 个 QML 里抄了 297 次（<code>#0b3d91</code> 出现 36 次），改一次配色要全仓替换。</p>
+<p>---</p>
+<h1 id="九存储组织">九、存储组织</h1>
+<h2 id="91三个SQLite库各管一件事">9.1 三个 SQLite 库，各管一件事</h2>
+<table><tr><th>库</th><th>连接名</th><th>内容</th><th>保留策略</th></tr><tr><td>温度历史</td><td><code>ddcj_hist</code></td><td>raw（1s 采样→分钟聚合）+ minute / day / month 三级</td><td>raw 2 天、day 400 天、month 60 月</td></tr><tr><td>操作审计</td><td>独立连接</td><td>一条操作一条终态记录</td><td>时间 + 体积双闸，6 小时定时维护，15% 阈值触发 VACUUM</td></tr><tr><td>人脸库</td><td><code>ddcj_face</code></td><td>128 维特征 + 照片<strong>路径</strong></td><td>照片不入库，人可直接在文件管理器看/删</td></tr></table>
+<p>分成三个库而不是一个，理由是<strong>可靠性不同</strong>：审计要求「不丢、可单独备份、能整表交给运维」，不能因为历史库损坏一起丢。</p>
+<h2 id="92文件与目录约定">9.2 文件与目录约定</h2>
+<pre class="code">
+&lt;app&gt;/data/
+├── export/          屏侧生成的报表（业务产物，运维只记这一个位置）
+├── audit/export/    审计 CSV（跟库待在一起）
+├── face/            人脸照片（库里只存相对路径）
+├── video/           录像 mp4
+└── &lt;布局 JSON&gt;      记录区字段布局（没配就显示原始字）
+</pre>
+<p><code>MediaStore</code> 负责配额裁剪与 U 盘导出；<code>backend_util.h</code> 里的 <code>uiExportDir()</code> 是唯一路径来源。</p>
+<p>---</p>
+<h1 id="十线程与定时器">十、线程与定时器</h1>
+<h2 id="101线程">10.1 线程</h2>
+<table><tr><th>线程</th><th>跑什么</th><th>规矩</th></tr><tr><td>主 / GUI 线程</td><td>全部 QML、全部 SQLite 读写、Modbus 收发</td><td>不许阻塞：抽帧、导出、录像收尾都挪走</td></tr><tr><td><code>ai-infer</code></td><td>取帧 + 检测 + 出 128 维特征</td><td>RKNN 每次自己 init/destroy，不共享 context；结果 <code>QueuedConnection</code> 回主线程</td></tr><tr><td>临时后台线程</td><td>抽帧、导出</td><td>干完即退，不常驻</td></tr></table>
+<h2 id="102定时器">10.2 定时器</h2>
+<table><tr><th>谁</th><th>周期</th><th>干什么</th></tr><tr><td><code>ModbusManager</code></td><td>按分区错开</td><td>轮询遥测/状态/事件区，切开总线占用</td></tr><tr><td><code>SwitchBoardModel</code></td><td>3.5s（单次）</td><td>下发后回读确认</td></tr><tr><td><code>AppCore</code></td><td>6 小时</td><td>审计保留策略（时间 + 体积双闸）</td></tr><tr><td><code>OpTrace</code></td><td>1s</td><td>空闲收尾：把「当前轨迹」落一条汇总</td></tr><tr><td><code>main.qml</code></td><td>1s</td><td>熄屏计时（任意触摸由 C++ 事件过滤器复位）</td></tr><tr><td>自检</td><td>2s</td><td>页面展示刷新（不打日志）</td></tr></table>
+<p>规则：<strong>页面级定时器一律 <code>running: page.visible</code></strong>。14 个页面常驻，不绑可见性就是 14 份后台开销。</p>
+<p>---</p>
+<h1 id="十一加东西改哪里">十一、加东西改哪里</h1>
+<h2 id="111加一个遥测点">11.1 加一个遥测点</h2>
+<pre class="code">
+point_table.h        加地址常量
+info_parse.h/.cpp    加字段 + 解析（可单测）
+switchboard_model    写进属性并 emit
+对应页面              绑定新字段（不改逻辑，只加显示）
+</pre>
+<p><strong>四个文件，其中两个能被单测覆盖。</strong> 这就是把解析抽成纯函数的回报。</p>
+<h2 id="112加一个页面">11.2 加一个页面</h2>
+<pre class="code">
+src/qml/pages/NewPage.qml        新建（照 §8 的页面骨架：取数/渲染/交互）
+main.qml                         加进 Loader 列表 + urlMap
+BottomNav.qml 或抽屉菜单          加一个入口（三处同名，务必对齐）
+qml.qrc                          一般不用改（按目录通配）
+</pre>
+<h2 id="113加一个危险操作">11.3 加一个危险操作</h2>
+<pre class="code">
+动作码            在 executeAuth 的白名单里加一项
+SwitchBoardModel  加一个槽，对应点表里的线圈/寄存器
+AuditLog          自动有记录（终态）
+OpTrace           自动有过程（各阶段 stage）
+QML               页面只调 requestAuth，不碰执行
+</pre>
+<h2 id="114加一张表一类记录">11.4 加一张表 / 一类记录</h2>
+<pre class="code">
+新建一个类（一个库一个连接名，别共用）
+AppCore 里 new + 暴露属性
+需要跨线程 → 明确「谁写、谁读、在哪个线程」
+</pre>
+<p>---</p>
+<h1 id="十二这套组织的代价诚实清单">十二、这套组织的代价（诚实清单）</h1>
+<table><tr><th>欠账</th><th>表现</th><th>影响</th></tr><tr><td><code>SubsystemModel</code> 面太宽</td><td>8 个领域从一个门面出去，192 行头文件</td><td>已拆 4 块内部实现，但门面还在长大</td></tr><tr><td><code>SwitchBoardModel</code> 1276 行</td><td>模型 + 控制 + 回读 + 回执都在一处</td><td>还能忍，再加功能就该拆「控制」出去</td></tr><tr><td>导航三处同名</td><td><code>tabs</code> / <code>BottomNav</code> / <code>urlMap</code></td><td>写错不报错，点了没反应（只能靠人）</td></tr><tr><td>样式分散</td><td>只抽了 4 个组件</td><td>改版式要逐页改</td></tr><tr><td>模型里带 Mock</td><td><code>SwitchBoardModel</code> 有 Mock 定时器</td><td>真机/模拟切换靠约定，不靠编译期</td></tr><tr><td>假数据要人工兜</td><td>彩条视频、sim 推理、无布局的原始字</td><td>界面必须标出来，靠纪律不靠机制</td></tr></table>
+<p>这些不是「没想到」，是<strong>当时的取舍</strong>：先让 14 个页面在 500 MHz 级的板子上切得动，再谈抽象。</p>
+<p>---</p>
+<h1 id="附录文件清单">附录：文件清单</h1>
+<h2 id="AC18个模块">A. C++（18 个模块）</h2>
+<table><tr><th>模块</th><th>头</th><th>实现</th><th>行数</th></tr><tr><td>AppCore</td><td>app_core.h</td><td>app_core.cpp</td><td>94 / 970</td></tr><tr><td>SwitchBoardModel</td><td>switchboard_model.h</td><td>.cpp</td><td>311 / 1376</td></tr><tr><td>SubsystemModel</td><td>subsystem_model.h</td><td>.cpp</td><td>202 / 495</td></tr><tr><td>ModbusManager</td><td>modbus_manager.h</td><td>.cpp</td><td>85 / 281</td></tr><tr><td>ModbusClient</td><td>modbusclient.h</td><td>.cpp</td><td>228 / 709</td></tr><tr><td>MediaStore</td><td>media_store.h</td><td>.cpp</td><td>132 / 1424</td></tr><tr><td>AiVision</td><td>aivision.h</td><td>.cpp</td><td>122 / 1122</td></tr><tr><td>VideoView</td><td>videoview.h</td><td>.cpp</td><td>136 / 497</td></tr><tr><td>AuditLog</td><td>auditlog.h</td><td>.cpp</td><td>115 / 428</td></tr><tr><td>FaceService</td><td>face_service.h</td><td>.cpp</td><td>64 / 336</td></tr><tr><td>HistoryStore</td><td>history_store.h</td><td>.cpp</td><td>67 / 399</td></tr><tr><td>LogSys</td><td>logsys.h</td><td>.cpp</td><td>35 / 298</td></tr><tr><td>EventDecode</td><td>eventdecode.h</td><td>.cpp</td><td>66 / 290</td></tr><tr><td>Facestore</td><td>facestore.h</td><td>.cpp</td><td>74 / 256</td></tr><tr><td>InferenceManager</td><td>inference_manager.h</td><td>.cpp</td><td>117 / 240</td></tr><tr><td>OpTrace</td><td>optrace.h</td><td>.cpp</td><td>52 / 208</td></tr><tr><td>RecordStore</td><td>record_store.h</td><td>.cpp</td><td>43 / 138</td></tr><tr><td>InfoParse</td><td>info_parse.h</td><td>.cpp</td><td>66 / 136</td></tr><tr><td>纯头文件</td><td>backend.h / backend_util.h / point_table.h</td><td>—</td><td>24 / 76 / 110</td></tr></table>
+<h2 id="BQML21个文件4006行">B. QML（21 个文件 / 4,006 行）</h2>
+<p>骨架 3（<code>main</code> 344 / <code>BottomNav</code> 39 / <code>FaceAuthDialog</code> 269）+ 组件 4（113 行合计）+ 页面 14（3,241 行）。</p></div></div></body></html>

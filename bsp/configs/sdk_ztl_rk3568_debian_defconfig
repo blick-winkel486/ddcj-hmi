@@ -1,0 +1,10 @@
+RK_KERNEL_DTS_NAME="ztl-YM568-linux"
+RK_PARAMETER="parameter-buildroot-fit.txt"
+RK_USE_FIT_IMG=y
+RK_ROOTFS_SYSTEM_DEBIAN=y
+
+# 使用 YM568 专属内核 defconfig(由 rockchip_linux_defconfig 快照而来, 后续改动只在此文件)
+RK_KERNEL_CFG="ztl_YM568_linux_defconfig"
+
+# 本机构建：sources.buildroot.net 常不可达，关掉网络自检（只影响 recovery 构建）
+# RK_NETWORK_CHECK is not set

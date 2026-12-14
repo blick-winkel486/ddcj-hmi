@@ -1,0 +1,7 @@
+[Unit]
+Description=Mount USB partition %I
+After=systemd-udevd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/usb-mount.sh /dev/%i

@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>七寸智能操作终端 · 人机交互界面演示</title>
+<style>
+  :root{
+    --primary:#0b3d91; --header:#1f4e79; --accent:#2c6c9e;
+    --danger:#d93636;  --success:#2e9e4f; --pageBg:#f0f2f5;
+    --card:#ffffff;    --border:#e0e0e0;  --muted:#9aa1a9; --warn:#e6a23c;
+    --window:#dde3ea;
+  }
+  *{box-sizing:border-box; margin:0; padding:0; -webkit-font-smoothing:antialiased;}
+  body{
+    font-family:"Microsoft YaHei","PingFang SC","Heiti SC","Source Han Sans CN",sans-serif;
+    background:#e9edf2; color:#222; min-height:100vh;
+    display:flex; flex-direction:column; align-items:center;
+  }
+  .masthead{ text-align:center; padding:22px 16px 6px; }
+  .masthead h1{ font-size:20px; color:var(--primary); letter-spacing:1px;}
+  .masthead p{ font-size:13px; color:#6b7682; margin-top:6px;}
+  .hint{ font-size:12px; color:#8a949e; margin:6px 0 14px; text-align:center;}
+
+  /* ===== 设备外壳 ===== */
+  .stage{ position:relative; }
+  .phone{
+    position:relative; width:600px; height:1024px; background:var(--pageBg);
+    border-radius:18px; overflow:hidden; box-shadow:0 18px 60px rgba(20,40,80,.28);
+    border:10px solid #1c2530; transform-origin:top center;
+  }
+  /* 顶栏 */
+  .topbar{
+    position:absolute; top:0; left:0; right:0; height:64px; background:var(--header);
+    display:flex; align-items:center; padding:0 16px; z-index:20;
+  }
+  .topbar .ttl{ color:#fff; font-size:22px; font-weight:700; }
+  .topbar .spacer{ flex:1; }
+  .topbar .comm{ font-size:15px; margin-right:10px; }
+  .topbar .clock{ color:#fff; font-size:15px; margin-right:12px; }
+  .topbar .menu-btn{
+    background:none; border:none; color:#fff; font-size:24px; cursor:pointer; line-height:1;
+    padding:6px 8px;
+  }
+  /* 内容区 */
+  .content{
+    position:absolute; top:64px; left:0; right:0; bottom:92px;
+    overflow-y:auto; overflow-x:hidden; background:var(--pageBg);
+  }
+  .content::-webkit-scrollbar{ width:6px; }
+  .content::-webkit-scrollbar-thumb{ background:#c4ccd6; border-radius:3px; }
+
+  /* 底栏 5 Tab */
+  .nav{
+    position:absolute; bottom:0; left:0; right:0; height:92px; background:#fff;
+    border-top:1px solid var(--window); display:flex; z-index:20;
+  }
+  .nav button{
+    flex:1; background:#fff; border:none; border-top:3px solid transparent;
+    font-size:16px; color:var(--muted); cursor:pointer; font-family:inherit;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .nav button.active{ color:var(--header); border-top-color:var(--header); font-weight:700; }
+
+  /* 卡片 */
+  .card{ background:var(--card); border:1px solid var(--border); border-radius:10px;
+         margin:0 16px 12px; padding:14px; }
+  .card h3{ font-size:18px; color:var(--primary); font-weight:700; margin-bottom:10px;}
+  .card .sub{ font-size:12px; color:var(--muted); }
+  .pgh{ padding:14px 18px 12px; }
+  .pgh h2{ font-size:25px; color:var(--primary); font-weight:700; }
+  .row{ display:flex; align-items:center; }
+  .between{ justify-content:space-between; }
+  .seg{ display:flex; gap:6px; align-items:center; flex-wrap:wrap;}
+
+  /* 状态药丸 / 圆点 / 位 */
+  .pill{ width:150px; height:54px; border-radius:8px; display:flex; align-items:center;
+         justify-content:center; font-size:18px; font-weight:700; color:#fff; border:1px solid #bbb;}
+  .pill.on{ background:var(--danger); border-color:var(--danger);}
+  .pill.off{ background:var(--success); border-color:var(--success);}
+  .pill.lab{ width:auto; padding:0 10px; font-size:15px; color:#333; background:#f4f5f7;
+             border-color:#d3d8de; height:36px;}
+  .dot{ display:inline-flex; align-items:center; gap:6px; font-size:13px; color:#333;}
+  .dot i{ width:13px; height:13px; border-radius:50%; display:inline-block; border:1px solid #999;}
+  .dot.on i{ background:var(--success); border-color:#1d7a3a;}
+  .dot.off i{ background:#bbb; border-color:#999;}
+  .bit{ width:60px; height:46px; text-align:center; }
+  .bit .b{ width:38px; height:24px; border-radius:4px; margin:0 auto; background:#e8e8e8;
+           border:1px solid #bbb; color:#888; font-weight:700; font-size:14px; line-height:24px;}
+  .bit .b.on{ background:#2f6fed; color:#fff; border-color:#2f6fed;}
+  .bit span{ font-size:12px; color:#555; display:block; margin-top:2px;}
+
+  .btn{ border:none; border-radius:8px; color:#fff; font-size:15px; font-weight:700;
+        cursor:pointer; font-family:inherit; padding:0 14px; height:48px;}
+  .btn.danger{ background:var(--danger);}
+  .btn.header{ background:var(--header);}
+  .btn.gray{ background:#8a949e;}
+  .btn.success{ background:var(--success);}
+  .btn.full{ width:100%;}
+  .btn.sm{ height:36px; font-size:13px;}
+
+  .kv{ display:flex; align-items:center; font-size:14px; color:#666; margin:4px 0;}
+  .kv .k{ width:118px; flex:none;}
+  .kv .v{ font-weight:700; color:#222;}
+
+  /* 一次图单线图 */
+  .sld{ background:#fff; border:1px solid #dfe4ea; border-radius:10px; margin:0 16px;
+        padding:16px; display:flex; flex-direction:column; align-items:center;}
+  .bus{ width:100%; height:16px; border-radius:3px; background:var(--danger);}
+  .bus-lab{ color:var(--danger); font-weight:700; font-size:13px; margin-top:4px;}
+  .conn{ width:3px; height:16px; background:#9aa4ae;}
+  .brk{ width:224px; height:70px; border-radius:10px; display:flex; flex-direction:column;
+        align-items:center; justify-content:center; border-width:2px; border-style:solid;}
+  .brk .st{ font-size:24px; font-weight:700;}
+  .brk .cap{ font-size:13px; color:#666;}
+  .hand{ display:flex; gap:16px;}
+  .hand .hb{ width:190px; height:52px; border-radius:8px; display:flex; align-items:center;
+              justify-content:center; font-size:16px; font-weight:700; border:2px solid;}
+  .earth{ width:224px; height:52px; border-radius:8px; display:flex; align-items:center;
+           justify-content:center; font-size:16px; font-weight:700; border:2px solid;}
+  .cab{ width:300px; height:48px; border-radius:8px; background:#f7f8fa; border:1px solid #c9cfd6;
+        display:flex; align-items:center; justify-content:center; color:#7c848d; font-size:14px;}
+  .energy{ width:100%; height:58px; border-radius:8px; background:#fbfcfd; border:1px solid #e2e6eb;
+            display:flex; align-items:center; justify-content:center; gap:56px;}
+  .energy .e{ display:flex; align-items:center; gap:10px; font-size:15px;}
+  .energy .e i{ width:20px; height:20px; border-radius:50%; border:1px solid #aab1b9; display:inline-block;}
+  .energy .on i{ background:var(--success); border-color:#1d7a3a;}
+  .energy .hot i{ background:var(--danger); border-color:#a82c2c;}
+
+  .note{ font-size:11px; color:var(--muted); margin:2px 16px; line-height:1.5;}
+  .note.warn{ color:#b06a00;}
+
+  /* 列表行 */
+  .lrow{ display:flex; align-items:center; background:#fff; border:1px solid var(--border);
+          border-radius:10px; padding:14px; margin:0 16px 10px;}
+  .lrow .name{ font-size:18px; font-weight:700; color:#333;}
+  .tag{ font-size:12px; font-weight:700; padding:2px 8px; border-radius:12px; margin-left:8px;}
+  .tag.A{ background:#fde8e8; color:var(--danger);}
+  .tag.B{ background:#e7f6ec; color:var(--success);}
+  .tag.C{ background:#fdf3e0; color:var(--warn);}
+  .big{ font-size:32px; font-weight:700;}
+
+  .grpbox{ border:1px solid var(--border); border-radius:10px; margin:0 16px 12px; padding:14px;}
+  .grpbox > .gt{ font-size:16px; font-weight:700; margin-bottom:10px; color:#333;}
+
+  /* 抽屉菜单 */
+  .drawer{ position:absolute; top:0; right:0; width:300px; height:100%; background:#fff;
+           transform:translateX(100%); transition:transform .22s ease; z-index:40;
+           box-shadow:-6px 0 24px rgba(0,0,0,.18); display:flex; flex-direction:column;}
+  .drawer.open{ transform:translateX(0);}
+  .drawer .dh{ font-size:18px; font-weight:700; color:var(--header); padding:18px 16px 12px;}
+  .drawer .mi{ font-size:19px; color:#222; padding:14px 18px; cursor:pointer; border-bottom:1px solid #f0f2f5;}
+  .drawer .mi:hover{ background:#f5f8fc;}
+  .scrim{ position:absolute; inset:0; background:rgba(0,0,0,.28); z-index:35; display:none;}
+  .scrim.show{ display:block;}
+
+  /* 弹层（人脸认证等） */
+  .overlay{ position:absolute; inset:0; background:rgba(0,0,0,.4); z-index:60; display:none;
+            align-items:center; justify-content:center;}
+  .overlay.show{ display:flex;}
+  .dialog{ width:440px; height:520px; background:#f5f5f5; border-radius:12px; border:1px solid #ccc;
+           padding:24px; display:flex; flex-direction:column; align-items:center; gap:12px;}
+  .dialog .op{ font-size:20px; font-weight:700; color:#c0392b; text-align:center;}
+  .dialog .scan{ font-size:14px; text-align:center; min-height:20px;}
+  .dialog .scan.ok{ color:#27ae60;} .dialog .scan.fail{ color:var(--danger);}
+  .cam{ width:170px; height:170px; border-radius:12px; background:#15181c; position:relative;
+        border:2px solid #3d4b5c; overflow:hidden;}
+  .cam.ok{ border-color:#27ae60;} .cam.fail{ border-color:var(--danger);}
+  .cam .ph{ position:absolute; inset:3px; border-radius:8px; background:
+     radial-gradient(circle at 50% 38%, #3a4a5c 0 22%, transparent 23%),
+     linear-gradient(160deg,#2a3340,#11161d);}
+  .cam .ph .face{ position:absolute; left:50%; top:34%; transform:translateX(-50%);
+     width:64px; height:80px; border-radius:40% 40% 46% 46%; background:#cdd6df; opacity:.5;}
+  .cam .badge{ position:absolute; right:6px; bottom:6px; width:32px; height:32px; border-radius:50%;
+     display:flex; align-items:center; justify-content:center; color:#fff; font-size:19px; font-weight:700;}
+  .cam .badge.ok{ background:#27ae60;} .cam .badge.fail{ background:var(--danger);}
+  .who{ font-size:15px; font-weight:700; color:#1e8449;}
+  .toast{ position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:80;
+          background:#1d7a3d; color:#fff; font-size:14px; padding:14px 22px; border-radius:8px;
+          max-width:560px; text-align:center; opacity:0; transition:opacity .16s; }
+  .toast.bad{ background:#b03030;}
+  .toast.show{ opacity:1;}
+
+  canvas{ display:block; }
+  .chip{ font-size:11px; padding:1px 8px; border-radius:11px; background:var(--pageBg);
+          border:1px solid #d0d4d9; color:#8a949e;}
+
+  .legend{ display:flex; align-items:center; gap:4px; font-size:11px; color:var(--muted);}
+  .legend .bar{ flex:1; height:12px; border-radius:6px;
+     background:linear-gradient(90deg,#2c6c9e,#27ae60,#e6a23c,#d93636);}
+</style>
+</head>
+<body>
+  <div class="masthead">
+    <h1>七寸智能操作终端 · 人机交互界面演示</h1>
+    <p>RK3568 · Qt 5.15 + QML · 逻辑分辨率 600×1024（竖屏）· 还原已实现的真实界面</p>
+  </div>
+  <div class="hint">点击下方底部 Tab 或右上角 ☰ 菜单切换页面；首屏安全操作按钮会唤起人脸认证弹层。</div>
+
+  <div class="stage" id="stage">
+    <div class="phone" id="phone">
+      <!-- 顶栏 -->
+      <div class="topbar">
+        <div class="ttl" id="pageTitle">一次图</div>
+        <div class="spacer"></div>
+        <div class="comm" id="commLabel">通信:正常</div>
+        <div class="clock" id="clock">00:00:00</div>
+        <button class="menu-btn" onclick="openMenu()">☰</button>
+      </div>
+
+      <!-- 内容 -->
+      <div class="content" id="content"></div>
+
+      <!-- 底栏 -->
+      <div class="nav" id="nav"></div>
+
+      <!-- 抽屉 -->
+      <div class="scrim" id="scrim" onclick="closeMenu()"></div>
+      <div class="drawer" id="drawer">
+        <div class="dh">功能菜单</div>
+        <div id="menuItems"></div>
+      </div>
+
+      <!-- 人脸认证弹层 -->
+      <div class="overlay" id="overlay">
+        <div class="dialog" id="authDlg">
+          <div class="op" id="authOp">高风险操作</div>
+          <div class="scan" id="authScan">请正对柜前摄像头</div>
+          <div class="cam" id="authCam">
+            <div class="ph"><div class="face"></div></div>
+            <div class="badge" id="authBadge" style="display:none"></div>
+          </div>
+          <div class="note" id="authTip" style="margin:0; color:#888;">提示：正对镜头 · 距离 0.5~1 米 · 别背光</div>
+          <div class="who" id="authWho" style="display:none"></div>
+          <button class="btn header full" id="authBtn" style="background:#27ae60; border:none;">重新识别</button>
+          <button class="btn full" id="authPwdBtn" style="background:#fff; color:#27ae60; border:1px solid #27ae60;">用操作密码授权</button>
+          <button class="btn full" style="background:transparent; color:#999;">取消</button>
+        </div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+
+<script>
+/* ===================== 数据模型（示例值，结构对齐真实点表/字段） ===================== */
+const state = { sensor2Type:1, comm:true, page:"一次图" };
+
+const tempPoints = [
+  {name:"上触臂 A1",tag:"A1",phase:"A",t:42.3,level:0},
+  {name:"上触臂 B1",tag:"B1",phase:"B",t:41.8,level:0},
+  {name:"上触臂 C1",tag:"C1",phase:"C",t:43.0,level:0},
+  {name:"下触臂 A2",tag:"A2",phase:"A",t:44.6,level:1},
+  {name:"下触臂 B2",tag:"B2",phase:"B",t:43.2,level:0},
+  {name:"下触臂 C2",tag:"C2",phase:"C",t:42.9,level:0},
+  {name:"母线 A3",tag:"A3",phase:"A",t:39.5,level:0},
+  {name:"母线 B3",tag:"B3",phase:"B",t:40.1,level:0},
+  {name:"母线 C3",tag:"C3",phase:"C",t:39.8,level:0},
+  {name:"电缆出线 A4",tag:"A4",phase:"A",t:47.2,level:2},
+  {name:"电缆出线 B4",tag:"B4",phase:"B",t:45.0,level:1},
+  {name:"电缆出线 C4",tag:"C4",phase:"C",t:44.3,level:0},
+];
+const envSensors = [
+  {name:"断路器室温度",value:25.3,unit:"℃",online:true,alarm:false,opt:0},
+  {name:"断路器室湿度",value:56,unit:"%RH",online:true,alarm:false,opt:0},
+  {name:"电缆室温度",value:24.8,unit:"℃",online:true,alarm:false,opt:0},
+  {name:"电缆室湿度",value:58,unit:"%RH",online:true,alarm:false,opt:0},
+  {name:"弧光电压",value:0.42,unit:"mW/cm²",online:true,alarm:false,opt:1},
+];
+const events = [
+  {type:0,level:1,text:"电缆出线 A4 测温注意",value:"47.2℃",time:"11-13 09:12:33",sim:true},
+  {type:0,level:2,text:"电缆出线 A4 测温告警",value:"47.2℃",time:"11-13 09:12:33",sim:true},
+  {type:1,level:0,text:"禁止合闸 投入",value:"线圈13",time:"11-13 08:55:01",sim:true},
+  {type:1,level:0,text:"挂牌",value:"线圈14",time:"11-13 08:54:20",sim:true},
+  {type:0,level:0,text:"通信恢复正常",value:"",time:"11-13 08:50:12",sim:true},
+];
+const faceLib = [
+  {name:"张三",role:"管理员",faces:3},
+  {name:"李四",role:"运维",faces:2},
+  {name:"王五",role:"运维",faces:1},
+];
+const files = [
+  {type:"录像",name:"REC_20261113_085501.mp4",size:"18.4 MB",time:"11-13 08:55",path:"/data/rec/a.mp4",sim:false},
+  {type:"录像",name:"REC_20261112_141022.mp4",size:"31.7 MB",time:"11-12 14:10",path:"/data/rec/b.mp4",sim:true},
+  {type:"图片",name:"CAP_20261113_091233.jpg",size:"212 KB",time:"11-13 09:12",path:"/data/cap/c.jpg",sim:false},
+  {type:"报表",name:"事件报表_202611.csv",size:"8.6 KB",time:"11-13 09:00",path:"/data/exp/e.csv",sim:false},
+  {type:"配置",name:"pd_layout.json",size:"1.1 KB",time:"11-10 16:20",path:"/data/pd.json",sim:false},
+];
+const mechRecords = [
+  {time:"11-13 08:55:01",op:"合闸",current:82.4,duration:46,speed:1.8},
+  {time:"11-12 17:30:10",op:"分闸",current:79.1,duration:43,speed:1.7},
+  {time:"11-12 09:12:44",op:"合闸",current:80.6,duration:48,speed:1.6},
+];
+const pdChannels = [
+  {name:"AA 超声波",count:128,amp:36.4,mean:28.1,unit:"dBμV",alarm:false,level:0},
+  {name:"TEV 地电波",count:64,amp:18.2,mean:14.5,unit:"dBmV",alarm:false,level:0},
+  {name:"UHF 特高频",count:9,amp:-42.3,mean:-51.7,unit:"dBm",alarm:false,level:0},
+];
+const arcData = { intensity:0.42, threshold:500, alarming:false };
+const selfcheck = {
+  level:0, levelText:"设备正常", stamp:"09:13:02",
+  groups:[
+    {name:"通信链路", rows:[
+      {name:"Modbus 轮询",value:"正常",note:"/dev/ttyS1 @115200 8N1",level:0},
+      {name:"断链次数",value:"0",note:"连续 3 次失败才判连",level:0},
+      {name:"最近心跳",value:"09:13:00",note:"≤3s 内",level:0},
+    ]},
+    {name:"AI 推理", rows:[
+      {name:"RKNN 模型",value:"已加载",note:"YuNet + SFace + YOLOX-nano",level:0},
+      {name:"人脸库",value:"3 人",note:"可用于刷脸授权",level:0},
+    ]},
+    {name:"存储", rows:[
+      {name:"eMMC 剩余",value:"8.2 GB",note:"录像/图片/报表",level:0},
+      {name:"审计库",value:"24 KB",note:"保留 730 天 / 200 MB",level:0},
+    ]},
+    {name:"外设", rows:[
+      {name:"触摸屏",value:"正常",note:"GT911",level:0},
+      {name:"柜前摄像头",value:"在线",note:"GC2053 人脸采集",level:0},
+      {name:"主板",value:"在线",note:"通信:正常",level:0},
+    ]},
+  ],
+  limits:[
+    "红外热成像：点表无对应寄存器，未接入（本页已从菜单移除）",
+    "机械特性：0x0019 接口2=弧光，未启用",
+    "局放/弧光原始含义以主板数据表为准，屏侧不臆测",
+  ],
+};
+
+/* ===================== 渲染 ===================== */
+const tabs = ["一次图","装置状态","无线测温","环境监控","视频"];
+const menuBase = ["局放监测","事件记录","功能设置","人脸库","文件管理","运行自检"];
+
+function levelColor(l){ return l>=2?"var(--danger)":(l>=1?"var(--warn)":"var(--success)"); }
+function levelText(l){ return l<0?"失联":(l>=2?"告警":(l===1?"注意":"正常")); }
+
+function buildNav(){
+  const nav=document.getElementById('nav');
+  nav.innerHTML = tabs.map((t,i)=>`<button data-i="${i}">${t}</button>`).join('');
+  [...nav.children].forEach(b=>b.onclick=()=>goTo(b.textContent));
+  syncNav();
+}
+function syncNav(){
+  [...document.getElementById('nav').children].forEach(b=>
+    b.classList.toggle('active', b.textContent===state.page));
+}
+
+function buildMenu(){
+  let m=[...menuBase];
+  if(state.sensor2Type===1) m.unshift("弧光保护");
+  if(state.sensor2Type===3) m.unshift("机械特性");
+  document.getElementById('menuItems').innerHTML =
+    m.map(t=>`<div class="mi" onclick="goTo('${t}');closeMenu()">${t}</div>`).join('');
+}
+function openMenu(){ document.getElementById('drawer').classList.add('open');
+  document.getElementById('scrim').classList.add('show'); }
+function closeMenu(){ document.getElementById('drawer').classList.remove('open');
+  document.getElementById('scrim').classList.remove('show'); }
+
+function goTo(section){
+  if(!section) return;
+  state.page = section;
+  document.getElementById('pageTitle').textContent = section;
+  syncNav();
+  render(section);
+}
+
+/* ---- 各页面 ---- */
+function render(name){
+  const c=document.getElementById('content');
+  let h="";
+  switch(name){
+    case "一次图": h=pgPrimary(); break;
+    case "装置状态": h=pgDevice(); break;
+    case "无线测温": h=pgTemp(); break;
+    case "环境监控": h=pgEnv(); break;
+    case "视频": h=pgVideo(); break;
+    case "局放监测": h=pgPD(); break;
+    case "机械特性": h=pgMech(); break;
+    case "弧光保护": h=pgArc(); break;
+    case "事件记录": h=pgEvent(); break;
+    case "功能设置": h=pgSettings(); break;
+    case "人脸库": h=pgFace(); break;
+    case "文件管理": h=pgFiles(); break;
+    case "运行自检": h=pgCheck(); break;
+    default: h=pgPrimary();
+  }
+  c.innerHTML=h;
+  c.scrollTop=0;
+  c.querySelectorAll('[data-auth]').forEach(b=>b.onclick=()=>openAuth(b.dataset.auth, b.dataset.label));
+  if(name==="局放监测") drawPRPD();
+  if(name==="机械特性") drawMech();
+}
+
+function pgPrimary(){
+  return `
+  <div class="pgh"><h2>开关柜一次系统图</h2></div>
+  <div class="sld" style="border-color:#dfe4ea;">
+    <div class="bus"></div><div class="bus-lab">10kV 母线</div>
+    <div class="conn"></div>
+    <div class="brk" style="background:#fde8e8;border-color:var(--danger);">
+      <div class="st" style="color:var(--danger);">合闸</div><div class="cap">断路器</div></div>
+    <div class="conn"></div>
+    <div class="hand">
+      <div class="hb" style="background:#fde8e8;border-color:var(--danger);color:var(--danger);">手车·工作位</div>
+      <div class="hb" style="background:#f4f5f7;border-color:#d3d8de;color:var(--muted);">手车·试验位</div>
+    </div>
+    <div class="conn"></div>
+    <div class="earth" style="background:#f4f5f7;border-color:#d3d8de;color:var(--muted);">接地刀·分闸</div>
+    <div class="conn"></div>
+    <div class="cab">开关柜柜体(断路器室 / 电缆室)</div>
+    <div class="conn"></div>
+    <div class="energy">
+      <div class="e on"><i></i>已储能</div>
+      <div class="e hot"><i></i>高压带电</div>
+    </div>
+  </div>
+  <div class="row" style="gap:10px;margin:12px 16px 0;">
+    <button class="btn danger" style="flex:1;" data-auth="noClose_on" data-label="禁止合闸 投入">禁止合闸·投入</button>
+    <button class="btn danger" style="flex:1;" data-auth="listing_on" data-label="挂牌">挂牌</button>
+    <button class="btn header" style="flex:1;" data-auth="selfcheck" data-label="带电检测自检">带电检测自检</button>
+  </div>
+  <div class="note warn">提示：带电检测自检为一次性动作，主板不返回执行结果</div>
+  <div class="note">挂牌状态：停电</div>
+  <div class="row" style="gap:14px;margin:8px 16px 12px;">
+    <button class="btn danger" style="flex:1;height:56px;font-size:18px;" data-auth="remoteTrip" data-label="遥控分闸">遥控分闸</button>
+    <button class="btn gray" style="flex:1;height:56px;font-size:18px;" onclick="toast('装置已复归','ok')">装置复归</button>
+  </div>`;
+}
+
+function pgDevice(){
+  const relay=(l,t)=>`<div class="pill ${l?'on':'off'}" style="width:130px;height:48px;font-size:16px;">${t}</div>`;
+  const di=(on,t)=>`<div class="bit"><div class="b ${on?'on':''}">${on?1:0}</div><span>${t}</span></div>`;
+  const dot=(on,t)=>`<div class="dot ${on?'on':'off'}"><i></i>${t}${on?'':' (离线)'}</div>`;
+  return `
+  <div class="pgh"><h2>装置状态</h2></div>
+  <div class="row between" style="margin:0 16px 12px;">
+    <div class="sub">rtu:/dev/ttyS1 @115200</div>
+    <div class="chip" style="background:#e6f4ea;color:#1d7a3a;border-color:#bfe0c8;">通信:正常</div>
+  </div>
+  <div class="card"><h3>温湿度监测(2 路)</h3>
+    <div class="kv"><span class="k">断路器室</span><span class="v">25.3 ℃</span>&nbsp;<span class="v">56 %RH</span>&nbsp;&nbsp;<span style="color:var(--success);font-size:13px;">正常</span></div>
+    <div class="kv"><span class="k">电缆室</span><span class="v">24.8 ℃</span>&nbsp;<span class="v">58 %RH</span>&nbsp;&nbsp;<span style="color:var(--success);font-size:13px;">正常</span></div>
+    <div class="sub">越限判据: 温度 > 60℃ 或 湿度 > 95%RH</div>
+  </div>
+  <div class="card"><h3>继电器输出</h3>
+    <div class="seg">${relay(true,'加热1')}${relay(false,'加热2')}${relay(false,'排风')}${relay(false,'除湿')}${relay(false,'照明')}${relay(true,'告警')}</div>
+    <div class="seg" style="margin-top:10px;">${relay(false,'带电闭锁触点')}${relay(false,'闭锁继电器')}</div>
+  </div>
+  <div class="card"><h3>开关量输入(7 路)</h3>
+    <div class="seg">${di(true,'合')}${di(false,'分')}${di(false,'试验')}${di(true,'工作')}${di(false,'接地')}${di(true,'储能')}${di(false,'备用')}</div>
+  </div>
+  <div class="card"><h3>外设在线状态</h3>
+    <div class="seg">${dot(true,'无线测温')}${dot(true,'温湿度1')}${dot(true,'温湿度2')}${dot(true,'弧光')}${dot(true,'局放')}${dot(false,'烟感')}${dot(true,'触摸屏')}${dot(true,'语音')}${dot(true,'人体感应')}</div>
+  </div>
+  <div class="card"><h3>辅助功能控制</h3>
+    ${['加热 1','加热 2','除湿','排风','照明'].map(n=>`
+      <div class="row between" style="margin:6px 0;">
+        <span style="font-size:15px;color:#333;width:66px;">${n}</span>
+        <span style="display:inline-block;width:12px;height:12px;border-radius:6px;background:var(--success);"></span>
+        <span class="chip">自动</span><span class="sub">手动直控</span>
+        <button class="btn header sm" style="margin-left:auto;" onclick="toast('已下发','ok')">启动</button>
+      </div>`).join('')}
+  </div>
+  <div class="card"><h3>系统信息</h3>
+    <div class="kv"><span class="k">软件版本</span><span class="v">V1.0.0</span><span style="flex:1"></span><span class="k" style="width:auto;">模块地址</span><span class="v">1</span></div>
+    <div class="kv"><span class="k">对外 485 波特率</span><span class="v">9600</span><span style="flex:1"></span><span class="k" style="width:auto;">主板时钟</span><span class="v">2026-11-13 09:13</span></div>
+  </div>`;
+}
+
+function pgTemp(){
+  const card=p=>{
+    const col = p.level>=2?'var(--danger)':(p.level===1?'var(--warn)':'var(--success)');
+    const tint = p.phase==='A'?'#fde8e8':(p.phase==='B'?'#e7f6ec':'#fdf3e0');
+    return `<div class="lrow" style="align-items:center;">
+      <div style="width:12px;height:72px;border-radius:3px;background:${p.phase==='A'?'var(--danger)':(p.phase==='B'?'var(--success)':'var(--warn)')};"></div>
+      <div style="margin-left:26px;">
+        <div><span class="name">${p.name}</span><span class="tag ${p.phase}">${p.tag}</span></div>
+        <div style="font-size:13px;font-weight:700;color:${col};margin-top:2px;">${levelText(p.level)}</div>
+      </div>
+      <div style="margin-left:auto;text-align:right;">
+        <span class="big" style="color:${col};">${p.t.toFixed(1)}</span><span class="sub"> ℃</span>
+      </div>
+    </div>`;
+  };
+  const st=t=>`<div style="text-align:center;"><div class="sub">${t.k}</div><div style="font-size:20px;font-weight:700;color:${t.c};">${t.v}</div></div>`;
+  const max=Math.max(...tempPoints.map(p=>p.t)), min=Math.min(...tempPoints.map(p=>p.t));
+  const avg=tempPoints.reduce((a,p)=>a+p.t,0)/tempPoints.length;
+  const warn=tempPoints.filter(p=>p.level>=1).length;
+  return `
+  <div class="pgh"><h2>在线测温</h2></div>
+  <div class="note" style="margin-top:-4px;">告警门限 60.0 ℃（12 点共用）</div>
+  ${tempPoints.map(card).join('')}
+  <div class="card"><h3>温度概览</h3>
+    <div class="row between">
+      ${st({k:'最高',v:max.toFixed(1)+' ℃',c:max>=60?'var(--danger)':'#222'})}
+      ${st({k:'最低',v:min.toFixed(1)+' ℃',c:'#222'})}
+      ${st({k:'平均',v:avg.toFixed(1)+' ℃',c:'#222'})}
+      ${st({k:'告警/失联',v:warn+' / 0',c:(warn>0||false)?'var(--warn)':'var(--success)'})}
+    </div>
+    <div class="row" style="margin-top:12px;gap:10px;">
+      <button class="btn gray sm" onclick="toast('已打开地址配对','ok')">传感器地址配对</button>
+      <button class="btn success sm" style="margin-left:auto;" onclick="toast('已导出全部历史','ok')">导出全部历史</button>
+    </div>
+  </div>`;
+}
+
+function pgEnv(){
+  const card=s=>{
+    const col = s.alarm?'var(--danger)':(s.online?'var(--success)':'var(--muted)');
+    return `<div class="lrow between">
+      <div style="display:flex;align-items:center;">
+        <div style="width:12px;height:56px;border-radius:3px;background:${s.alarm?'var(--danger)':(s.online?'var(--success)':'#ccc')};"></div>
+        <div style="margin-left:26px;">
+          <div class="name" style="font-size:19px;">${s.name}</div>
+          <div class="sub" style="color:${s.online?'var(--success)':'var(--muted)'};">${s.online?'在线':'离线'}</div>
+        </div>
+      </div>
+      <div style="text-align:right;"><span class="big" style="font-size:30px;color:${col};">${s.value.toFixed(s.unit==='ppm'?0:1)}</span><span class="sub"> ${s.unit}</span></div>
+    </div>`;
+  };
+  const list=envSensors.filter(s=>s.opt===0||s.opt===state.sensor2Type);
+  return `
+  <div class="pgh"><h2>环境综合监测</h2></div>
+  ${list.map(card).join('')}
+  <div class="note">弧光单位 mW/cm² · 烟雾单位 ppm；仅接口2=弧光时显示弧光电压。</div>`;
+}
+
+function pgVideo(){
+  return `
+  <div class="pgh"><h2>视频监控</h2></div>
+  <div class="card" style="padding:14px;">
+    <div class="row between">
+      <div>
+        <div style="font-size:15px;font-weight:700;color:#333;">AI 人脸检测</div>
+        <div class="sub">取帧：柜前摄像头 GC2053</div>
+        <div class="sub" style="color:var(--muted);">安全帽　戴 1 · 未戴 0</div>
+      </div>
+      <div style="text-align:center;">
+        <div class="big" style="font-size:22px;color:var(--success);">2 张脸</div>
+        <div class="sub">最高 0.97</div>
+      </div>
+      <button class="btn header sm" onclick="toast('已触发检测','ok')">立即检测</button>
+    </div>
+  </div>
+  <div class="card" style="padding:14px;">
+    <div class="row between">
+      <span style="font-size:15px;color:#333;">操作录像时长</span>
+      <select class="chip" style="font-size:14px;padding:6px;"><option>1 分钟</option><option selected>2 分钟</option><option>5 分钟</option><option>10 分钟</option></select>
+      <button class="btn header sm" onclick="toast('已保存设置','ok')">保存设置</button>
+    </div>
+  </div>
+  <div class="note">本机存储：剩余 8.2 GB（超出后循环覆盖最旧一段）</div>
+  ${[1,2].map(n=>`
+    <div class="card" style="padding:12px;">
+      <div class="row between" style="margin-bottom:8px;">
+        <div class="row" style="gap:8px;"><span class="name" style="font-size:16px;">柜内 IPC ${n}</span>
+          <span class="dot on"><i></i>在线</span></div>
+        <span style="color:var(--danger);font-weight:700;font-size:12px;">● REC</span>
+      </div>
+      <div style="height:200px;background:#15181c;border-radius:6px;position:relative;display:flex;align-items:center;justify-content:center;">
+        <span class="ph" style="position:absolute;inset:3px;border-radius:4px;background:linear-gradient(160deg,#222b36,#11161d);"></span>
+        <span style="color:#7c848d;font-size:13px;z-index:1;">实时画面（RTSP 拉流 / MPP 硬解上屏）</span>
+        <span style="position:absolute;left:8px;top:8px;background:var(--success);color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:4px;">实时 25 fps</span>
+      </div>
+      <div style="text-align:right;clear:both;margin-top:8px;"><button class="btn success sm" onclick="toast('已保存监控图片','ok')">保存监控图片</button></div>
+    </div>`).join('')}
+  `;
+}
+
+function pgPD(){
+  const ch=pdChannels.map(p=>{
+    const col = p.level>=2?'var(--danger)':(p.level===1?'var(--warn)':'var(--success)');
+    return `<div class="lrow between">
+      <div style="display:flex;align-items:center;">
+        <div style="width:12px;height:70px;border-radius:3px;background:${col};"></div>
+        <div style="margin-left:16px;">
+          <div class="name">${p.name}</div>
+          <div class="sub">放电次数: ${p.count}</div>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:18px;font-weight:700;color:${p.alarm?'var(--danger)':'var(--primary)'};">幅值 ${p.amp.toFixed(1)} ${p.unit}</div>
+        <div class="sub">均值 ${p.mean.toFixed(1)} ${p.unit} · ${p.alarm?'告警':'正常'}</div>
+      </div>
+    </div>`;
+  }).join('');
+  return `
+  <div class="pgh"><h2>局放监测</h2></div>
+  ${ch}
+  <div class="card" style="padding:14px;">
+    <div class="row between" style="margin-bottom:8px;">
+      <span style="font-size:16px;font-weight:700;color:var(--primary);">实时放电图谱 (PRPD)</span>
+      <span class="sub">横轴: 相位 0~360°</span>
+    </div>
+    <canvas id="prpd" width="540" height="300" style="width:100%;height:300px;background:#fff;"></canvas>
+  </div>`;
+}
+
+function pgMech(){
+  const m=mechRecords;
+  const rec=m.map(r=>`
+    <div class="lrow between" style="background:#fafbfc;border-color:#eceff2;">
+      <div>
+        <div class="sub">${r.time}</div>
+        <div class="tag ${r.op==='合闸'?'A':'B'}" style="background:${r.op==='合闸'?'#fde8e8':'#e7f6ec'};color:${r.op==='合闸'?'var(--danger)':'var(--success)'};padding:3px 12px;font-size:14px;">${r.op}</div>
+      </div>
+      <div class="row" style="gap:22px;">
+        <div style="text-align:center;"><div class="sub">电流</div><div style="font-size:19px;font-weight:700;color:var(--primary);">${r.current} A</div></div>
+        <div style="text-align:center;"><div class="sub">时长</div><div style="font-size:19px;font-weight:700;color:var(--primary);">${r.duration} ms</div></div>
+        <div style="text-align:center;"><div class="sub">速度</div><div style="font-size:19px;font-weight:700;color:var(--success);">${r.speed} m/s</div></div>
+      </div>
+    </div>`).join('');
+  return `
+  <div class="pgh"><h2>机械特性</h2></div>
+  <div class="card" style="padding:16px;">
+    <div class="row between">
+      ${[['累计分合',m.length+' 次'],['最近电流',m[0].current+' A'],['最近时长',m[0].duration+' ms'],['最近速度',m[0].speed+' m/s']]
+        .map(x=>`<div style="text-align:center;"><div class="sub">${x[0]}</div><div style="font-size:22px;font-weight:700;color:var(--primary);">${x[1]}</div></div>`).join('')}
+    </div>
+  </div>
+  <div class="card" style="padding:14px;">
+    <div class="row" style="gap:16px;margin-bottom:8px;">
+      <span style="font-size:16px;font-weight:700;color:var(--primary);">分合闸特性趋势</span>
+      <span class="row" style="gap:6px;"><i style="width:12px;height:4px;background:var(--header);display:inline-block;"></i><span class="sub">电流</span></span>
+      <span class="row" style="gap:6px;"><i style="width:12px;height:4px;background:var(--warn);display:inline-block;"></i><span class="sub">时长</span></span>
+      <span class="row" style="gap:6px;"><i style="width:12px;height:4px;background:var(--success);display:inline-block;"></i><span class="sub">速度</span></span>
+    </div>
+    <canvas id="mech" width="540" height="220" style="width:100%;height:220px;background:#fff;"></canvas>
+  </div>
+  <div class="card"><h3>分合闸记录</h3>${rec}</div>`;
+}
+
+function pgArc(){
+  const a=arcData;
+  const col = a.alarming?'var(--danger)':'var(--primary)';
+  const barCol = a.alarming?'var(--danger)':'var(--header)';
+  const pct = Math.min(1, a.intensity/(a.threshold/100));
+  return `
+  <div class="pgh"><h2>弧光保护</h2></div>
+  <div class="card" style="padding:16px;">
+    <div class="row between">
+      <div><div style="font-size:18px;font-weight:700;color:#333;">弧光强度</div><div class="sub">0x0123 ÷100</div></div>
+      <div style="text-align:right;"><span style="font-size:34px;font-weight:700;color:${col};">${a.intensity.toFixed(2)}</span><span class="sub"> mW/cm²</span></div>
+    </div>
+    <div style="margin-top:14px;background:#eef1f4;border-radius:9px;height:18px;">
+      <div style="width:${pct*100}%;height:18px;border-radius:9px;background:${barCol};"></div>
+    </div>
+  </div>
+  <div class="card" style="padding:16px;border-color:#f3d9a8;">
+    <div class="row between">
+      <div><div style="font-size:18px;font-weight:700;color:#333;">弧光告警值</div><div class="sub">0x0017，默认 500</div></div>
+      <div style="font-size:26px;font-weight:700;color:var(--warn);">${a.threshold}</div>
+    </div>
+  </div>
+  <div class="card" style="background:${a.alarming?'#fdecea':'#eef3fb'};border-color:${a.alarming?'#f0b8b8':'#bcd2ef'};padding:16px;">
+    <div class="row" style="gap:14px;">
+      <span style="width:14px;height:14px;border-radius:50%;background:${a.alarming?'var(--danger)':'var(--success)'}"></span>
+      <div><div style="font-size:14px;font-weight:700;color:var(--primary);">保护状态</div>
+      <div style="font-size:16px;font-weight:700;color:${a.alarming?'var(--danger)':'var(--success)'};">${a.alarming?'弧光告警 · 已动作':'正常监视中'}</div></div>
+    </div>
+  </div>`;
+}
+
+function pgEvent(){
+  const filt=['全部','告警','操作'];
+  const stats=[['告警事件',events.filter(e=>e.type===0).length,'var(--danger)'],
+               ['操作记录',events.filter(e=>e.type===1).length,'var(--success)'],
+               ['注意及以上',events.filter(e=>e.level>=1).length,'var(--warn)']];
+  const row=e=>`
+    <div class="lrow" style="border-left:3px solid ${e.level>=2?'var(--danger)':(e.level===1?'var(--warn)':'var(--success)')};align-items:center;">
+      <div style="flex:1;">
+        <div class="name" style="font-size:17px;">${e.text}</div>
+        <div class="sub">${e.time}${e.value?'  '+e.value:''}</div>
+      </div>
+      ${e.sim?`<span class="chip">示例</span>`:''}
+      <span class="tag ${e.type===0?'A':'B'}" style="background:${e.type===0?'#fde8e8':'#eef6f0'};color:${e.type===0?'var(--danger)':'var(--success)'};margin-left:8px;">${e.type===0?'告警':'操作'}</span>
+    </div>`;
+  return `
+  <div class="pgh"><h2>事件 / 操作记录</h2></div>
+  <div class="row" style="margin:0 16px 12px;gap:10px;">
+    <select class="chip" style="font-size:14px;padding:6px;width:118px;">${filt.map(f=>`<option>${f}</option>`).join('')}</select>
+    <button class="btn header sm" style="margin-left:auto;" onclick="toast('已导出报表','ok')">导出报表</button>
+  </div>
+  <div class="card"><div class="row between">
+    ${stats.map(s=>`<div style="text-align:center;"><div class="sub">${s[0]}</div><div style="font-size:21px;font-weight:700;color:${s[2]};">${s[1]} 条</div></div>`).join('')}
+  </div></div>
+  <div class="card"><h3>操作审计（屏侧落盘）</h3>
+    <div class="kv"><span class="k">库状态</span><span class="v">5 条 · 0.1 KB</span></div>
+    <div class="sub">保留 730 天 / 上限 200 MB（双闸，先到先清）</div>
+    <div class="row" style="gap:10px;margin-top:8px;">
+      <select class="chip" style="font-size:13px;padding:6px;width:118px;"><option>全部</option><option>近 7 天</option><option>近 30 天</option><option>近 90 天</option></select>
+      <button class="btn header sm" onclick="toast('已导出审计CSV','ok')">导出审计CSV</button>
+      <button class="btn gray sm" style="margin-left:auto;" onclick="toast('已清空审计库','ok')">清空审计库</button>
+    </div>
+  </div>
+  <div class="card"><h3>板载记录区（原始值）</h3>
+    <div class="sub">告警事件区 0x0200（20 条 × 8 字） · 操作记录区 0x0D00（20 条 × 7 字）</div>
+    <div class="sub" style="color:var(--muted);margin-top:4px;">点表 V1.1 只给了结构，未逐字说明含义（缺口 Q7）。</div>
+  </div>
+  ${events.map(row).join('')}
+  <div class="row" style="gap:12px;margin:0 16px 12px;">
+    <button class="btn gray full" onclick="toast('已清除事件记录','ok')">清除事件记录</button>
+    <button class="btn gray full" onclick="toast('已清除操作记录','ok')">清除操作记录</button>
+  </div>`;
+}
+
+function pgSettings(){
+  const gate=`<div class="card" style="background:#fff4e5;border-color:var(--warn);padding:14px;">
+    <div class="row between"><span style="color:#b06a00;font-size:15px;">参数修改需输入操作密码</span>
+    <button class="btn header sm" onclick="unlock()">输入密码</button></div></div>`;
+  const gb=(t,rows)=>`<div class="grpbox"><div class="gt">${t}</div>${rows}</div>`;
+  const kvInput=(k,val,note,type='text',w=0)=>`<div class="kv"><span class="k">${k}</span>
+     <input class="chip" style="font-size:14px;padding:6px;width:${w||(type==='combo'?120:90)}px;" value="${val}" ${type==='num'?'type="number"':''}>
+     <span class="sub">${note}</span></div>`;
+  return `
+  <div class="pgh"><h2>功能设置</h2></div>
+  ${gate}
+  ${gb('通讯与显示', kvInput('状态标题','七寸智能操作终端','', 'text', 160)+kvInput('模块地址','1','0x0000 1~247', 'num')+kvInput('对外 485 波特率','9600','屏↔主板固定 115200', 'combo'))}
+  ${gb('越限告警阈值', kvInput('无线测温','60.0','℃ 0x0002', 'num')+kvInput('环境温度','60','℃ 0x0003', 'num')+kvInput('环境湿度','95','%RH 0x0004', 'num')+kvInput('烟感浓度','500','ppm 0x0013', 'num')+kvInput('弧光','500','0x0017', 'num'))}
+  ${gb('局放告警阈值', kvInput('超声波 AA','60','dBμV 0x0014', 'num')+kvInput('地电波 TEV','60','dBmV 0x0015', 'num')+kvInput('特高频 UHF','-70','dBm 0x0016', 'num'))}
+  ${gb('加热温控', kvInput('加热1 启/停','5 / 15','℃ 0x0005/6')+kvInput('加热2 启/停','5 / 15','℃ 0x0009/A'))}
+  ${gb('系统与外设', kvInput('传感器接口2','弧光','0x0019', 'combo')+kvInput('背光延时熄屏','0','min 0=常亮', 'num')+kvInput('管理员密码','1234','0x0039', 'num'))}
+  ${gb('时间设置', `<div class="kv"><span class="k">主板时钟</span><span class="v">2026-11-13 09:13</span></div>
+     <button class="btn header full" style="margin-top:8px;" onclick="toast('已对时','ok')">用本机时间给主板对时</button>`)}
+  ${gb('语音控制', `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+     ${['静音','开音','音量-','音量+','唤醒','退出','允许','禁止'].map(b=>`<button class="btn gray sm" onclick="toast('语音: ${b}','ok')">${b}</button>`).join('')}</div>`)}
+  <button class="btn header full" style="margin:0 16px 12px;" onclick="toast('已应用并下发到主板','ok')">应用并下发到主板</button>`;
+}
+function unlock(){ toast('演示版：已用默认密码 1234 解锁','ok'); }
+
+function pgFace(){
+  const card=f=>`
+    <div class="lrow between">
+      <div style="display:flex;align-items:center;gap:18px;">
+        <div style="width:68px;height:68px;border-radius:34px;background:var(--header);color:#fff;font-size:26px;font-weight:700;display:flex;align-items:center;justify-content:center;">${f.name[0]}</div>
+        <div><div class="name" style="font-size:20px;">${f.name}</div>
+          <div class="row" style="gap:10px;margin-top:4px;">
+            <span class="tag ${f.role==='管理员'?'A':'B'}" style="background:${f.role==='管理员'?'var(--danger)':'var(--header)'};color:#fff;padding:3px 12px;font-size:12px;">${f.role}</span>
+            <span class="sub">登记 ${f.faces} 张</span></div>
+        </div>
+      </div>
+      <button class="btn danger sm" onclick="toast('已删除 ${f.name}','ok')">删除</button>
+    </div>`;
+  return `
+  <div class="pgh"><h2>人脸库</h2></div>
+  <div class="row" style="margin:0 16px 12px;gap:10px;">
+    <button class="btn success sm" onclick="toast('已打开录入（取柜前摄像头）','ok')">录入人脸</button>
+    <button class="btn header sm" onclick="toast('已刷新','ok')">刷新</button>
+    <span class="sub" style="margin-left:auto;">共 ${faceLib.length} 人</span>
+  </div>
+  ${faceLib.map(card).join('')}`;
+}
+
+function pgFiles(){
+  const types=['全部','录像','图片','报表','配置'];
+  const typeCol=t=>t==='录像'?'var(--danger)':t==='报表'?'var(--success)':t==='图片'?'#b06d1a':t==='配置'?'var(--header)':'#8a949e';
+  const row=f=>`
+    <div class="lrow between">
+      <div style="display:flex;align-items:center;gap:16px;">
+        <div style="width:52px;height:52px;border-radius:8px;background:#eef3fb;display:flex;align-items:center;justify-content:center;color:${typeCol(f.type)};font-size:12px;font-weight:700;">${f.type}</div>
+        <div><div class="name" style="font-size:15px;">${f.name}</div>
+          <div class="sub">${f.size} · ${f.time} ${f.sim?' · 测试画面':''}</div></div>
+      </div>
+      <div class="row" style="gap:8px;">
+        ${f.type==='录像'?`<button class="btn header sm" style="width:64px;" onclick="toast('逐帧预览（非连续播放）','ok')">预览</button>`:''}
+        <button class="btn success sm" style="width:64px;" onclick="toast('已导出 ${f.name}','ok')">导出</button>
+        <button class="btn sm" style="width:64px;background:#b03030;" onclick="toast('已删除 ${f.name}','ok')">删除</button>
+      </div>
+    </div>`;
+  return `
+  <div class="pgh"><h2>文件管理</h2></div>
+  <div class="row" style="margin:0 16px 12px;gap:10px;">
+    <button class="btn header sm" onclick="toast('已刷新列表','ok')">刷新列表</button>
+    <div style="margin-left:auto;display:flex;gap:4px;">
+      ${types.map((t,i)=>`<button class="chip" style="padding:6px 10px;font-size:13px;background:${i===0?'var(--header)':'#fff'};color:${i===0?'#fff':'#333'};border-color:${i===0?'var(--header)':'#d0d4d9'};" onclick="selType(${i})">${t}</button>`).join('')}
+    </div>
+  </div>
+  ${files.map(row).join('')}`;
+}
+function selType(i){ const b=document.querySelectorAll('#content .chip'); [...b].forEach((x,k)=>{
+  const on=k===i; x.style.background=on?'var(--header)':'#fff'; x.style.color=on?'#fff':'#333'; x.style.borderColor=on?'var(--header)':'#d0d4d9';}); }
+
+function pgCheck(){
+  const grp=g=>`
+    <div style="margin:0 16px 12px;">
+      <div style="font-size:14px;font-weight:700;color:#5a6472;margin:8px 4px;">${g.name}</div>
+      <div class="card" style="padding:10px;">
+        ${g.rows.map(r=>`
+          <div class="row between" style="padding:10px 0;border-bottom:1px solid var(--pageBg);">
+            <div style="display:flex;align-items:center;gap:14px;">
+              <div style="width:3px;height:40px;border-radius:2px;background:${levelColor(r.level)};"></div>
+              <div><div style="font-size:14px;color:#333;">${r.name}</div>
+                <div class="sub" style="color:${r.level>=1?levelColor(r.level):'var(--muted)'};">${r.note}</div></div>
+            </div>
+            <div style="font-size:14px;font-weight:700;color:var(--primary);">${r.value}</div>
+          </div>`).join('')}
+      </div>
+    </div>`;
+  return `
+  <div class="pgh"><h2>运行自检</h2></div>
+  <div class="card" style="padding:16px;">
+    <div class="row between">
+      <div style="display:flex;align-items:center;gap:14px;">
+        <div style="width:56px;height:56px;border-radius:28px;background:${levelColor(selfcheck.level)};color:#fff;font-size:30px;font-weight:700;display:flex;align-items:center;justify-content:center;">✓</div>
+        <div><div style="font-size:22px;font-weight:700;color:${levelColor(selfcheck.level)};">${selfcheck.levelText}</div>
+          <div class="sub">检测于 ${selfcheck.stamp} · 每 3 秒自动刷新</div></div>
+      </div>
+      <button class="btn header sm" onclick="toast('已重新检测','ok')">重新检测</button>
+    </div>
+  </div>
+  ${selfcheck.groups.map(grp).join('')}
+  <div class="card" style="background:#f7f8fa;border-color:#e4e7ec;padding:14px;">
+    <div style="font-size:13px;font-weight:700;color:#5a6472;margin-bottom:8px;">已知能力边界<span class="sub">（不是故障，是还没接）</span></div>
+    ${selfcheck.limits.map(l=>`<div class="sub" style="margin:4px 0;color:#7c848d;">· ${l}</div>`).join('')}
+  </div>`;
+}
+
+/* ---- 人脸认证弹层 ---- */
+let authTimer=null, authPassTimer=null, authAction=null;
+function startScan(){
+  clearTimeout(authTimer); clearTimeout(authPassTimer);
+  const s=document.getElementById('authScan'), cam=document.getElementById('authCam');
+  s.textContent='请正对柜前摄像头'; s.className='scan';
+  cam.className='cam';
+  document.getElementById('authBadge').style.display='none';
+  document.getElementById('authWho').style.display='none';
+  document.getElementById('authBtn').disabled=true;
+  // 模拟扫描：2.4s 后认出张三（演示用）
+  authTimer=setTimeout(()=>{
+    s.textContent='认证通过：张三'; s.className='scan ok'; cam.className='cam ok';
+    const b=document.getElementById('authBadge'); b.style.display='flex'; b.className='badge ok'; b.textContent='✓';
+    const w=document.getElementById('authWho'); w.style.display='block'; w.textContent='张三　相似度 0.982';
+    document.getElementById('authBtn').disabled=false;
+    authPassTimer=setTimeout(()=>closeAuth(authAction), 900);
+  }, 2400);
+}
+function openAuth(action,label){
+  authAction=action;
+  const ov=document.getElementById('overlay');
+  document.getElementById('authOp').textContent='高风险操作：'+(label||'关键操作');
+  document.getElementById('authBtn').textContent='重新识别';
+  ov.classList.add('show');
+  startScan();
+  // 重新识别按钮：重启动扫描
+  document.getElementById('authBtn').onclick=startScan;
+  // 取消按钮
+  document.querySelector('#authDlg .btn[style*="transparent"]').onclick=()=>closeAuth(null);
+  // 密码兜底按钮
+  document.getElementById('authPwdBtn').onclick=()=>{ closeAuth(null); toast('已用操作密码授权','ok'); };
+}
+function closeAuth(action){
+  document.getElementById('overlay').classList.remove('show');
+  clearTimeout(authTimer); clearTimeout(authPassTimer);
+  if(action){
+    const map={noClose_on:'禁止合闸：已下发，请现场确认柜体实际状态',listing_on:'挂牌：已下发',selfcheck:'带电检测自检已触发',remoteTrip:'遥控分闸：已下发，请现场确认'};
+    toast(map[action]||'操作已下发','ok');
+  }
+}
+
+/* ---- Toast ---- */
+let toastTimer=null;
+function toast(msg, ok){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.className='toast'+(ok==='bad'?' bad':'');
+  requestAnimationFrame(()=>t.classList.add('show'));
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'), 2800);
+}
+
+/* ---- 时钟 ---- */
+function tick(){
+  const d=new Date();
+  document.getElementById('clock').textContent=
+    String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0');
+}
+setInterval(tick,1000); tick();
+
+/* ---- PRPD / 机械特性 canvas ---- */
+function drawPRPD(){
+  const cv=document.getElementById('prpd'); if(!cv) return;
+  const ctx=cv.getContext('2d'); const W=cv.width,H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='#eef1f4'; ctx.lineWidth=1;
+  for(let g=1;g<=3;g++){ const y=H*g/4; ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke(); }
+  for(let g=1;g<=5;g++){ const x=W*g/6; ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke(); }
+  for(let i=0;i<160;i++){
+    const ph=Math.random(); const cluster=Math.random()>0.5?ph:(1-ph);
+    const x=cluster*W; const amp=Math.pow(Math.random(),2.2); const y=H-amp*H*0.9-4;
+    ctx.fillStyle = amp>0.55?'#d93636':(amp>0.3?'#e6a23c':'#2c6c9e');
+    ctx.beginPath(); ctx.arc(x,y,1.8,0,6.28); ctx.fill();
+  }
+}
+function drawMech(){
+  const cv=document.getElementById('mech'); if(!cv) return;
+  const ctx=cv.getContext('2d'); const W=cv.width,H=cv.height;
+  const m=mechRecords; const n=m.length;
+  const series=[{k:'current',col:'#2c6c9e'},{k:'duration',col:'#e6a23c'},{k:'speed',col:'#2e9e4f'}].map(s=>{
+    s.max=Math.max(...m.map(r=>r[s.k])); s.min=Math.min(...m.map(r=>r[s.k])); s.range=(s.max-s.min)||1; return s;
+  });
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='#eef1f4'; ctx.lineWidth=1;
+  for(let g=1;g<=3;g++){ const y=H*g/4; ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke(); }
+  series.forEach(s=>{
+    ctx.strokeStyle=s.col; ctx.lineWidth=2; ctx.beginPath();
+    for(let k=0;k<n;k++){ const rec=m[n-1-k]; const px=(n===1?W/2:k/(n-1)*W); const py=H-8-((rec[s.k]-s.min)/s.range)*(H-20);
+      if(k===0)ctx.moveTo(px,py); else ctx.lineTo(px,py); }
+    ctx.stroke();
+    for(let k=0;k<n;k++){ const rec=m[n-1-k]; const px=(n===1?W/2:k/(n-1)*W); const py=H-8-((rec[s.k]-s.min)/s.range)*(H-20);
+      ctx.fillStyle=s.col; ctx.beginPath(); ctx.arc(px,py,3,0,6.28); ctx.fill(); }
+  });
+}
+
+/* ---- 自适应缩放 ---- */
+function fit(){
+  const phone=document.getElementById('phone');
+  const availH=window.innerHeight-150, availW=window.innerWidth-40;
+  const s=Math.min(1, availH/1024, availW/620);
+  phone.style.transform='scale('+s+')';
+  document.getElementById('stage').style.height=(1024*s)+'px';
+}
+window.addEventListener('resize',fit);
+
+/* ---- 启动 ---- */
+buildNav(); buildMenu(); render('一次图'); fit();
+</script>
+</body>
+</html>

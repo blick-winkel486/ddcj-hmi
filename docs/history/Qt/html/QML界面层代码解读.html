@@ -1,0 +1,1042 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>QML 界面层代码解读（功能梳理版）</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;color:#1f2329;line-height:1.7;margin:0}
+.cover{background:linear-gradient(135deg,#1b3a5b,#2e6da4);color:#fff;padding:64px 56px;margin-bottom:0}
+.cover .kicker{letter-spacing:3px;opacity:.8;font-size:13px}
+.cover h1{font-size:32px;margin:12px 0 8px;border:none;color:#fff}
+.cover .sub{opacity:.9;font-size:15px}
+.cover .meta{opacity:.7;font-size:13px;margin-top:18px}
+.layout{display:flex;align-items:flex-start}
+.toc{position:sticky;top:0;width:250px;min-width:250px;height:100vh;overflow:auto;padding:28px 18px;background:#f6f8fa;border-right:1px solid #e6e9ed}
+.toc h4{font-size:12px;color:#8a94a6;letter-spacing:1px;margin:0 0 10px}
+.toc ul{list-style:none;margin:0;padding:0;font-size:13px}
+.toc li{margin:6px 0}
+.toc li.part{margin:14px 0 4px;font-weight:700;border-top:1px solid #e6e9ed;padding-top:10px}
+.toc li.part:first-child{border-top:none;padding-top:0}
+.toc a{color:#3a4558;text-decoration:none}
+.toc a:hover{color:#2e6da4}
+.content{flex:1;padding:40px 56px;max-width:1080px}
+h1{font-size:27px;border-bottom:3px solid #2e6da4;padding-bottom:10px;scroll-margin-top:16px}
+h2{font-size:21px;margin-top:42px;color:#1b3a5b;border-left:4px solid #2e6da4;padding-left:12px;scroll-margin-top:16px}
+h3{font-size:17px;margin-top:28px;color:#2e6da4}
+h4{font-size:15px;margin-top:20px;color:#2c3e50}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:13.5px}
+th,td{border:1px solid #dde3ea;padding:8px 11px;text-align:left;vertical-align:top}
+th{background:#eef3f8;font-weight:600;color:#1b3a5b}
+tr:nth-child(even) td{background:#fafbfc}
+pre.code{background:#1e2733;color:#d6e2f0;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.55;font-family:'SFMono-Regular',Consolas,monospace}
+blockquote{background:#fff8e6;border-left:4px solid #f0b400;padding:10px 16px;margin:14px 0;color:#6b5a18;font-size:14px}
+ul{margin:10px 0;padding-left:24px}
+li{margin:5px 0}
+p{margin:10px 0}
+code{background:#eef1f4;padding:1px 5px;border-radius:4px;font-size:13px;font-family:'SFMono-Regular',Consolas,monospace}
+strong{color:#1b3a5b}
+@media print{body{font-size:11px}.toc{display:none}.cover{page-break-after:always}.content{padding:0;max-width:none}h2{page-break-before:auto}}
+</style></head><body>
+<div class="cover"><div class="kicker">电卫士 · Qt 应用</div>
+<h1>QML 界面层代码解读（功能梳理版）</h1><div class="sub"></div>
+<div class="meta"></div></div>
+<div class="layout"><nav class="toc"><h4>目录</h4><ul><li><a href="#结构地图">结构地图</a></li><li><a href="#01QML层负责什么不负责什么">0.1 QML 层负责什么、不负责什么</a></li><li><a href="#02五层结构">0.2 五层结构</a></li><li><a href="#03页面宿主为什么是14个常驻Loader">0.3 页面宿主：为什么是 14 个常驻 Loader</a></li><li><a href="#04三条数据流">0.4 三条数据流</a></li><li><a href="#05导航一个字符串串起三处">0.5 导航：一个字符串串起三处</a></li><li><a href="#06危险操作认证与执行分离">0.6 危险操作：认证与执行分离</a></li><li><a href="#07显示适配一套6001024画布">0.7 显示适配：一套 600×1024 画布</a></li><li><a href="#08六个取舍与代价">0.8 六个取舍与代价</a></li><li><a href="#09四个架构风险">0.9 四个架构风险</a></li><li><a href="#010文件一览统计时点2026-12-0953个QML8159行">0.10 文件一览（统计时点 2026-12-09：53 个 QML / 8159 行）</a></li><li><a href="#11窗口与尺寸2543行">1.1 窗口与尺寸（25–43 行）</a></li><li><a href="#12菜单构建4656行">1.2 菜单构建（46–56 行）</a></li><li><a href="#13熄屏计时5962行">1.3 熄屏计时（59–62 行）</a></li><li><a href="#14统一导航71102行">1.4 统一导航（71–102 行）</a></li><li><a href="#15画布缩放104113行">1.5 画布缩放（104–113 行）</a></li><li><a href="#16顶栏115142行">1.6 顶栏（115–142 行）</a></li><li><a href="#17页面宿主150212行全文件最关键">1.7 页面宿主（150–212 行）——全文件最关键</a></li><li><a href="#18底栏挂载与熄屏遮罩214234行">1.8 底栏挂载与熄屏遮罩（214–234 行）</a></li><li><a href="#19抽屉菜单238256行">1.9 抽屉菜单（238–256 行）</a></li><li><a href="#110提示条261304行">1.10 提示条（261–304 行）</a></li><li><a href="#111认证挂载与三组接线307343行">1.11 认证挂载与三组接线（307–343 行）</a></li><li><a href="#112一次点击与一次写操作的完整链路">1.12 一次点击与一次写操作的完整链路</a></li><li><a href="#31对外契约">3.1 对外契约</a></li><li><a href="#32打开关闭与复位onOpenedonClosedreset">3.2 打开、关闭与复位（<code>onOpened / onClosed / reset</code>）</a></li><li><a href="#33扫描循环600ms一帧20帧熔断">3.3 扫描循环（600 ms 一帧，20 帧熔断）</a></li><li><a href="#34结果处理applyResult">3.4 结果处理（<code>applyResult</code>）</a></li><li><a href="#35画面区12-09起AiCameraViewC直画帧">3.5 画面区（12-09 起：<code>AiCameraView</code> C++ 直画帧）</a></li><li><a href="#36密码态与按钮">3.6 密码态与按钮</a></li><li><a href="#37状态机">3.7 状态机</a></li><li><a href="#41PageHeaderqml22行">4.1 <code>PageHeader.qml</code>（22 行）</a></li><li><a href="#42StatusDotqml26行">4.2 <code>StatusDot.qml</code>（26 行）</a></li><li><a href="#43StatusPillqml33行">4.3 <code>StatusPill.qml</code>（33 行）</a></li><li><a href="#44StatusBitqml32行">4.4 <code>StatusBit.qml</code>（32 行）</a></li><li><a href="#51标准结构">5.1 标准结构</a></li><li><a href="#52取数三种套路">5.2 取数三种套路</a></li><li><a href="#53布局四条硬规则">5.3 布局四条硬规则</a></li><li><a href="#54页面定时器与弹窗">5.4 页面定时器与弹窗</a></li><li><a href="#55页面与全局的分工">5.5 页面与全局的分工</a></li><li><a href="#61一次系统图PrimaryDiagramqml249行">6.1 一次系统图 <code>PrimaryDiagram.qml</code>（249 行）</a></li><li><a href="#62装置状态DeviceStatusqml274行">6.2 装置状态 <code>DeviceStatus.qml</code>（274 行）</a></li><li><a href="#63在线测温TempMonitorqml297行">6.3 在线测温 <code>TempMonitor.qml</code>（297 行）</a></li><li><a href="#64环境监控EnvMonitorqml76行">6.4 环境监控 <code>EnvMonitor.qml</code>（76 行）</a></li><li><a href="#65视频监控VideoPageqml219行">6.5 视频监控 <code>VideoPage.qml</code>（219 行）</a></li><li><a href="#71局放监测PartialDischargeqml108行">7.1 局放监测 <code>PartialDischarge.qml</code>（108 行）</a></li><li><a href="#72机械特性MechCharqml167行">7.2 机械特性 <code>MechChar.qml</code>（167 行）</a></li><li><a href="#73红外测温Infraredqml107行">7.3 红外测温 <code>Infrared.qml</code>（107 行）</a></li><li><a href="#74弧光保护ArcProtectqml108行">7.4 弧光保护 <code>ArcProtect.qml</code>（108 行）</a></li><li><a href="#75事件记录EventLogqml546行">7.5 事件记录 <code>EventLog.qml</code>（546 行）</a></li><li><a href="#76功能设置ParamSettingsqml315行">7.6 功能设置 <code>ParamSettings.qml</code>（315 行）</a></li><li><a href="#77人脸库FaceLibraryqml158行">7.7 人脸库 <code>FaceLibrary.qml</code>（158 行）</a></li><li><a href="#78文件管理FileManagerqml405行">7.8 文件管理 <code>FileManager.qml</code>（405 行）</a></li><li><a href="#79运行自检SystemCheckqml212行">7.9 运行自检 <code>SystemCheck.qml</code>（212 行）</a></li><li><a href="#81状态怎么到界面">8.1 状态怎么到界面</a></li><li><a href="#82写操作怎么闭环">8.2 写操作怎么闭环</a></li><li><a href="#83定时器总表">8.3 定时器总表</a></li><li><a href="#84导航与界面切换">8.4 导航与界面切换</a></li><li><a href="#85认证链再述关键点">8.5 认证链（再述关键点）</a></li><li><a href="#86异步三处与结果过期">8.6 异步三处与&quot;结果过期&quot;</a></li><li><a href="#87不造假的八处">8.7 &quot;不造假&quot;的八处</a></li><li><a href="#88性能注意五点">8.8 性能注意五点</a></li><li><a href="#91常见改动落点">9.1 常见改动落点</a></li><li><a href="#92遗留问题10条">9.2 遗留问题（10 条）</a></li><li><a href="#B1AppCore">B.1 <code>AppCore</code></a></li><li><a href="#B2SwitchBoardModelAppCoremodel">B.2 <code>SwitchBoardModel</code>（<code>AppCore.model</code>）</a></li><li><a href="#B3SubsystemModelAppCoresubsys">B.3 <code>SubsystemModel</code>（<code>AppCore.subsys</code>）</a></li><li><a href="#B4其余四个子对象">B.4 其余四个子对象</a></li><li><a href="#B5VideoViewimportDDCJVideo10">B.5 <code>VideoView</code>（<code>import DDCJ.Video 1.0</code>）</a></li><li><a href="#B6全局量与Theme">B.6 全局量与 <code>Theme</code></a></li><li><a href="#C1deviceStatusAppCoremodeldeviceStatus">C.1 <code>deviceStatus</code>（<code>AppCore.model.deviceStatus</code>）</a></li><li><a href="#C2controlAppCoremodelcontrol">C.2 <code>control</code>（<code>AppCore.model.control</code>）</a></li><li><a href="#C3primaryDiagram">C.3 <code>primaryDiagram</code></a></li><li><a href="#C4tempPointsi">C.4 <code>tempPoints[i]</code></a></li><li><a href="#C5envSensorsi">C.5 <code>envSensors[i]</code></a></li><li><a href="#C6pdChannelsi">C.6 <code>pdChannels[i]</code></a></li><li><a href="#C7mechRecordsi">C.7 <code>mechRecords[i]</code></a></li><li><a href="#C8arcData">C.8 <code>arcData</code></a></li><li><a href="#C9videoChannelsi">C.9 <code>videoChannels[i]</code></a></li><li><a href="#C10eventsi">C.10 <code>events[i]</code></a></li><li><a href="#C11fileListi">C.11 <code>fileList[i]</code></a></li><li><a href="#C12faceLibi">C.12 <code>faceLib[i]</code></a></li><li><a href="#C13settings">C.13 <code>settings</code></a></li><li><a href="#C14recordBlockInfowhich">C.14 <code>recordBlockInfo(which)</code></a></li><li><a href="#C15selfCheck">C.15 <code>selfCheck()</code></a></li><li><a href="#C16auditStats">C.16 <code>auditStats()</code></a></li><li><a href="#C17opTracesni">C.17 <code>opTraces(n)[i]</code></a></li><li><a href="#C18人脸结果">C.18 人脸结果</a></li><li><a href="#C19previewReadynamedata">C.19 <code>previewReady(name, data)</code></a></li></ul></nav>
+<div class="content"><h1 id="QML界面层代码解读功能梳理版">QML 界面层代码解读（功能梳理版）</h1>
+<blockquote><strong>2026-11-27 界面重构说明</strong>：本文写于重构前（21 个 QML / 4006 行 / 14 页），<strong>正文按该基线阅读</strong>。当前为 <strong>53 个 QML / 8159 行 / 18 页 / 5 个一级 Tab</strong>（统计时点 2026-12-09 实测：<code>main.qml</code> 737 行、18 个 <code>pageUrls</code>；<code>buildMenu</code> 与右侧 Drawer 已删除，新增 <code>DataHome</code> / <code>SystemHome</code> / <code>SecurityOps</code> / <code>SmokeMonitor</code> / <code>TrendPage</code>）；当前结构见 §0.10。导航与入口以 <code>../md/触摸界面_功能与接口说明.md</code> §0.2 为准。</blockquote>
+<p>覆盖 <code>qt-app/src/qml/</code> 全部 <strong>21 个 .qml 文件、4006 行</strong>：骨架 1 + 底栏 1 + 认证弹层 1 + 通用组件 4 + 页面 14。</p>
+<blockquote><strong>这一版怎么读</strong></blockquote>
+<blockquote>1. 每个代码段先讲<strong>它干什么</strong>（功能），再讲<strong>怎么实现</strong>（关键手法），最后讲<strong>数据/界面的流向</strong>（值从哪来、点一下之后发生什么）。</blockquote>
+<blockquote>2. 语法只在第一次卡住理解时解释一句，不逐记号拆。要查写法看附录 A。</blockquote>
+<blockquote>3. 先读第零部分的架构，再看具体文件；否则每页都像&quot;一堆控件的堆叠&quot;。</blockquote>
+<h2 id="结构地图">结构地图</h2>
+<table><tr><th>读什么</th><th>在哪</th><th>内容</th></tr><tr><td>整套界面怎么组织</td><td>第零部分</td><td>五层结构、页面宿主、三条数据流、导航、认证、缩放、取舍</td></tr><tr><td>窗口骨架</td><td>第一部分</td><td><code>main.qml</code> 的 11 个功能区：尺寸、菜单、熄屏、导航、宿主、顶栏、抽屉、提示条、认证</td></tr><tr><td>底栏 / 认证</td><td>第二、三部分</td><td><code>BottomNav</code>、<code>FaceAuthDialog</code></td></tr><tr><td>小组件</td><td>第四部分</td><td>页头、在线点、继电器胶囊、开关位</td></tr><tr><td>新页面怎么读</td><td>第五部分</td><td>18 页共用的骨架与取数套路</td></tr><tr><td>一级页</td><td>第六部分</td><td>一次图、装置状态、测温、环境、视频</td></tr><tr><td>二级页</td><td>第七部分</td><td>局放、机械特性、红外、弧光、事件、设置、人脸、文件、自检</td></tr><tr><td>跨页机制</td><td>第八部分</td><td>数据流、定时器、写闭环、异步、诚实显示、性能</td></tr><tr><td>改动与遗留</td><td>第九部分</td><td>改什么改哪里 + 10 条待办</td></tr><tr><td>速查</td><td>附录 A~E</td><td>写法、接口全表、字段字典、文件清单、术语</td></tr></table>
+<p>---</p>
+<h1 id="第零部分整体架构这套界面是怎么搭起来的">第零部分 整体架构：这套界面是怎么搭起来的</h1>
+<h2 id="01QML层负责什么不负责什么">0.1 QML 层负责什么、不负责什么</h2>
+<p>一句话：<strong>QML 只做&quot;看见&quot;和&quot;点得着&quot;，不做&quot;算&quot;和&quot;记&quot;。</strong></p>
+<table><tr><th>事情</th><th>谁做</th><th>原因</th></tr><tr><td>画界面、排版、动画</td><td>QML</td><td>本职</td></tr><tr><td>轮询 Modbus、组帧、CRC、回读</td><td>C++ <code>ModbusManager</code> + <code>SwitchBoardModel</code></td><td>时序敏感；要保证&quot;一帧一事务&quot;</td></tr><tr><td>审计、录像、导出、人脸比对</td><td>C++</td><td>要落盘、跨页共享、能被自检页查到</td></tr><tr><td>状态判断（越限/失联/三态）</td><td>以 C++ 为准，QML 只做显示兜底</td><td>阈值存主板，QML 再算会出现&quot;屏告警、主板不告警&quot;的分裂</td></tr><tr><td>导航、弹层、输入校验</td><td>QML</td><td>纯交互</td></tr></table>
+<p>直接结果：<strong>QML 里没有&quot;业务真相&quot;</strong>。页面上的每个数字都能在附录 C 追到 C++ 的键，再追到点表寄存器。改业务规则改 C++，不改 QML。</p>
+<p>本项目刻意没做的事：不在 QML 里判&quot;温度是否告警&quot;。阈值 0x002x 区可现场改，屏再算一遍就会和主板打架。</p>
+<h2 id="02五层结构">0.2 五层结构</h2>
+<pre class="code">
+① 窗口层  main.qml
+   画布缩放 / 顶栏 / 底栏 / 抽屉 / 熄屏 / 提示条 / 认证挂载
+② 宿主层  pageHost：14 个常驻 Loader + 可见性切换
+   只负责&quot;哪个页面在台前&quot;
+③ 页面层  pages/*.qml（14 个 Page）
+   每页自己：取数 → 渲染 → 交互 → 调 C++
+④ 组件层  components/*.qml + BottomNav + FaceAuthDialog
+   只抽了 4 个真正复用的零件；弹层是独立交互单元
+⑤ 契约层  AppCore / Theme / screenAvail* / DDCJ.Video
+   C++ 注入的全局入口，QML 只能通过这些名字访问后端
+</pre>
+<p><strong>为什么只抽 4 个组件</strong>：<code>PageHeader</code>、<code>StatusDot</code>、<code>StatusPill</code>、<code>StatusBit</code> 是&quot;到处一样、且长得完全一致&quot;的零件。卡片、标签、按钮排布在各页有细微差别，硬抽会引入一堆参数，反而难改。代价是样式分散（§0.8）。</p>
+<h2 id="03页面宿主为什么是14个常驻Loader">0.3 页面宿主：为什么是 14 个常驻 Loader</h2>
+<p>全篇最重要的架构决定。</p>
+<table><tr><th>方案</th><th>实测表现</th><th>结论</th></tr><tr><td><code>StackView</code> 压栈切页</td><td>每次切换阻塞 51 ms（环境）/171（装置）/237（视频）/328（测温），滚动位置被重置</td><td>淘汰</td></tr><tr><td>每次新建页面</td><td>更慢，还丢页面内状态</td><td>淘汰</td></tr><tr><td><strong>14 个 Loader 常驻，切页只改 <code>visible</code></strong></td><td>切页接近 0 ms；滚动、选中、输入天然保留</td><td><strong>采用</strong></td></tr></table>
+<p>配套四个措施：</p>
+<ul><li class='ol'><strong>内存</strong>：18 页常驻，单页都轻（当前最大 412 行，12-09 实测），可接受。</li><li class='ol'><strong>后台开销</strong>：常驻页的定时器会一直跑 → 统一 <code>running: page.visible</code>（§8.3）。</li><li class='ol'><strong>启动时间</strong>：首屏只建 1 页，其余每 400 ms 建一个。</li><li class='ol'><strong><code>Loader</code> 的坑</strong>：运行期改 <code>source</code> 实测无效（第一次之后不再加载），所以懒加载只能用 <code>active: wanted</code> 控&quot;建/不建&quot;；<code>show()</code> 只改 <code>visible</code>，不碰 <code>source</code>。</li></ul>
+<p>一句话：<strong>用内存换切页手感</strong>，再用&quot;预建 + 定时器绑可见&quot;把代价压回去。</p>
+<h2 id="04三条数据流">0.4 三条数据流</h2>
+<table><tr><th>流向</th><th>机制</th><th>例子</th><th>发起方</th></tr><tr><td>C++ → QML（状态）</td><td><code>Q_PROPERTY</code> + <code>NOTIFY</code> + 绑定</td><td><code>deviceStatus</code>、<code>tempPoints</code>、<code>settings</code></td><td>轮询/回执</td></tr><tr><td>QML → C++（命令）</td><td><code>slot</code> / <code>Q_INVOKABLE</code></td><td><code>setManualOutput</code>、<code>exportFile</code>、<code>syncTimeToBoard</code></td><td>用户点击</td></tr><tr><td>C++ → QML（一次性结果）</td><td>信号 + <code>Connections</code></td><td><code>controlFeedback</code>、<code>faceRecognizeDone</code>、<code>previewReady</code></td><td>异步完成</td></tr></table>
+<p><strong>状态是&quot;整块 map 每秒替换&quot;</strong>：C++ 每轮询一次就 <code>emit deviceStatusChanged()</code>，<code>st</code> 换成新 map，所有 <code>st.xxx</code> 绑定整体重算。C++ 侧简单（30 个字段不用各写一个 NOTIFY），代价是页面级重算（12 点无感，上千点要改）。</p>
+<p><strong>一次性结果必须走信号</strong>：认证结果、抽帧结果、导出提示没有&quot;当前值&quot;语义；用属性存最后一次结果，页面重建后会看到旧结果。</p>
+<h2 id="05导航一个字符串串起三处">0.5 导航：一个字符串串起三处</h2>
+<pre class="code">
+底部 Tab ─┐
+菜单项   ─┼→ goTo(section) → 关抽屉 / 设标题 / 复位熄屏 / 同步底栏高亮
+页面内跳转 ─┘                → 查 urlMap → pageHost.show(url) → 切 visible
+C++ 下发（0x0127）──────────┘
+</pre>
+<p>为什么用字符串：C++ 可以直接下发中文段名，新增页面只加表项。代价：<code>main.tabs</code>、<code>BottomNav</code> 的内联数组、<code>urlMap</code> 三处必须同名，写错不报错、点了没反应（§9.2 #8）。</p>
+<p>现状：<code>urlMap</code> 14 项，菜单 9 项 + 5 个 Tab；&quot;红外测温&quot;在表里但不在菜单（§9.2 #6）。</p>
+<h2 id="06危险操作认证与执行分离">0.6 危险操作：认证与执行分离</h2>
+<pre class="code">
+页面按钮 → AppCore.requestFaceAuth(&quot;操作名&quot;,&quot;动作码&quot;)   ← QML 发射信号
+  → main.qml 打开 FaceAuthDialog
+      人脸：600 ms 采帧 → 1:N 比对；或密码 verifyPassword()
+        → accepted()
+          → AppCore.executeAuth(&quot;动作码&quot;, &quot;face&quot;/&quot;password&quot;)
+            → SwitchBoardModel 槽 → 组帧 → 回执 → 回读 → 审计
+</pre>
+<p>三个要点：</p>
+<ul><li class='ol'><strong>页面拿不到执行权</strong>：只能请求认证，不能直接 <code>setNoClose(true)</code>。QML 层没有绕过路径。</li><li class='ol'><strong>动作码是唯一凭据</strong>：<code>executeAuth</code> 只认 <code>remoteTrip / noClose_on / noClose_off / listing_on / listing_off / selfcheck</code>。</li><li class='ol'><strong>认证方式进审计</strong>：事后能分清&quot;刷脸过的&quot;和&quot;密码过的&quot;。</li></ul>
+<p>弹层放 <code>main.qml</code> 而不是每页一个：它是全屏模态、要盖住底栏，放页内会被裁掉。</p>
+<h2 id="07显示适配一套6001024画布">0.7 显示适配：一套 600×1024 画布</h2>
+<pre class="code">
+真实屏幕 → ApplicationWindow → Item canvas（固定 600×1024）
+   scale = min(窗口宽/600, 窗口高/1024)，居中
+</pre>
+<p>所有页面只写一套坐标，换屏不改页面。代价是比例不一致时留边；项目屏 1024×600（1.706）与 600×1024（1.707）几乎一致，可忽略。不做响应式多套：型号固定、现场无法验证第二套。</p>
+<h2 id="08六个取舍与代价">0.8 六个取舍与代价</h2>
+<table><tr><th>#</th><th>选择</th><th>好处</th><th>代价</th><th>何时该改</th></tr><tr><td>1</td><td>整块 map + 单通知</td><td>C++ 简单、字段增删不改接口</td><td>每次通知全页重算</td><td>单页绑定数百以上</td></tr><tr><td>2</td><td>18 页常驻</td><td>切页 0 卡、状态保留</td><td>内存常驻、定时器手动管</td><td>页面继续增多/单页变重</td></tr><tr><td>3</td><td>字符串路由</td><td>C++ 可下发、改动小</td><td>三处重复、错字静默失败</td><td>页面稳定后改注册表</td></tr><tr><td>4</td><td>只抽 4 个组件</td><td>一致性、集中改动</td><td>样式分散</td><td>第 3 处重复卡片出现</td></tr><tr><td>5</td><td>业务判断在 C++</td><td>单一真相、可审计</td><td>QML 要写未知/未接兜底</td><td>不改</td></tr><tr><td>6</td><td>大页不拆</td><td>页内闭环</td><td>单文件难读</td><td>&gt;600 行或多人并行</td></tr></table>
+<h2 id="09四个架构风险">0.9 四个架构风险</h2>
+<ul><li class='ol'><strong>字段名即契约</strong>：C++ 改键名，QML 静默变 <code>undefined</code>，不报错。附录 C 是契约，改键必须同步。</li><li class='ol'><strong>大页膨胀</strong>：EventLog 546 行、FileManager 405 行，再塞功能会变成&quot;什么都在这一个文件&quot;。</li><li class='ol'><strong>样式没有单一来源</strong>：<code>Theme</code> 只有 9 个颜色，字体/间距/卡片仍散在各页。</li><li class='ol'><strong>熄屏是全局副作用</strong>：<code>goTo</code> 里顺手复位 <code>idleSec</code>，新增导航路径必须走 <code>goTo</code>，否则&quot;操作了屏幕还黑&quot;。</li></ul>
+<p>下一轮重构顺序：先拆大页，再收样式，最后动路由。</p>
+<h2 id="010文件一览统计时点2026-12-0953个QML8159行">0.10 文件一览（统计时点 2026-12-09：53 个 QML / 8159 行）</h2>
+<blockquote>行数随迭代变化，本表是统计时点 2026-12-09 快照，精确值以 <code>wc -l</code> 为准；完整清单见 <code>qt-app/qml.qrc</code>。</blockquote>
+<blockquote>正文各章（§一~§七）仍按 <strong>11-27 重构前基线</strong>解读（当时的 21 文件 / 4006 行），功能结论未变、入口与文件结构以本表为准。</blockquote>
+<blockquote><strong>数字以统计时点（2026-12-09）为准，勿跨文档精确引用。</strong></blockquote>
+<table><tr><th>组</th><th>目录</th><th>文件数</th><th>行数</th></tr><tr><td>窗口骨架 / 底栏 / 认证弹层</td><td><code>qt-app/src/qml/*.qml</code>（<code>main</code> / <code>BottomNav</code> / <code>FaceAuthDialog</code>）</td><td>3</td><td>1095</td></tr><tr><td>页面</td><td><code>qt-app/src/qml/pages/</code>（18 页在用 + 记录页卡片 3 + 选配 Infrared 等）</td><td>23</td><td>4944</td></tr><tr><td>组件</td><td><code>qt-app/src/qml/components/</code>（含弹层输入件、通用组件）</td><td>27</td><td>2120</td></tr><tr><td>合计</td><td></td><td><strong>53</strong></td><td><strong>8159</strong></td></tr></table>
+<p>读的顺序建议：<code>main.qml</code> → 一个一级页（DeviceStatus，结构最典型）→ 一个二级页（EventLog，交互最复杂）→ 其余按需。</p>
+<p>---</p>
+<blockquote><strong>旧基线（重构前，仅供参考）</strong>：本节及以下正文的行号、结构均按 2026-11-27 重构前基线（<code>main.qml</code> 344 行 / 14 页）书写；当前实测为 <strong><code>main.qml</code> 737 行、<code>pages/</code> 23 个 QML 文件、共 18 页</strong>，请按当前结构阅读（见 §0.10 与文首说明）。</blockquote>
+<h1 id="第一部分窗口骨架mainqml737行正文行号按旧344行基线">第一部分 窗口骨架 <code>main.qml</code>（737 行；正文行号按旧 344 行基线）</h1>
+<p><code>main.qml</code> 不是&quot;一个页面&quot;，它是<strong>容器 + 调度台</strong>：管窗口尺寸、页面切换、全局弹层、全局提示、熄屏、认证分发。页面自己不管的事，全在这里。</p>
+<p>先看它管的 11 件事：</p>
+<table><tr><th>#</th><th>功能区</th><th>行</th><th>作用</th></tr><tr><td>1</td><td>窗口与尺寸</td><td>25–43</td><td>锁死窗口，保证竖屏比例</td></tr><tr><td>2</td><td>菜单构建</td><td>46–56</td><td>按外设类型生成二级菜单</td></tr><tr><td>3</td><td>熄屏计时</td><td>59–62</td><td>无人操作自动黑屏</td></tr><tr><td>4</td><td>统一导航</td><td>71–102</td><td>section → 页面</td></tr><tr><td>5</td><td>画布缩放</td><td>104–113</td><td>600×1024 等比映射</td></tr><tr><td>6</td><td>顶栏</td><td>115–142</td><td>标题、通信、时钟、菜单键</td></tr><tr><td>7</td><td>页面宿主</td><td>150–212</td><td>14 个常驻页面</td></tr><tr><td>8</td><td>底栏与熄屏遮罩</td><td>214–234</td><td>5 Tab、点击唤醒</td></tr><tr><td>9</td><td>抽屉菜单</td><td>238–256</td><td>二级功能入口</td></tr><tr><td>10</td><td>提示条</td><td>261–304</td><td>写操作回执</td></tr><tr><td>11</td><td>认证挂载与信号接线</td><td>307–343</td><td>认证弹层、跳转、回执、唤醒</td></tr></table>
+<h2 id="11窗口与尺寸2543行">1.1 窗口与尺寸（25–43 行）</h2>
+<p><strong>功能</strong>：把窗口固定成竖屏比例，并声明 5 个一级栏目名。</p>
+<pre class="code">
+readonly property real designW: 600
+readonly property real designH: 1024
+readonly property real initH: Math.min(designH, screenAvailH * 0.95)
+readonly property int winW: Math.round(initH * designW / designH)
+readonly property int winH: Math.round(initH)
+
+width: winW; height: winH
+minimumWidth: winW; maximumWidth: winW
+minimumHeight: winH; maximumHeight: winH
+property var tabs: [&quot;一次图&quot;, &quot;装置状态&quot;, &quot;无线测温&quot;, &quot;环境监控&quot;, &quot;视频&quot;]
+</pre>
+<p><strong>实现要点</strong>：</p>
+<ul><li>高度取 <code>min(1024, 屏幕可用高 × 0.95)</code>，宽度按 600:1024 反算，<strong>永远保持设计比例</strong>。</li><li>宽高同时设 <code>minimum == maximum</code>，窗口不可拖拽改变大小。原因写在注释里：避免拖动时不断触发 resize 请求；板上窗口管理器对这种&quot;持续 resize&quot;响应很差。</li><li><code>tabs</code> 是导航的<strong>唯一栏目清单</strong>，底栏高亮、<code>goTo</code> 反查都靠它。</li></ul>
+<p><strong>数据流</strong>：无外部数据，<code>screenAvailH</code> 由 C++ 启动时注入（可用屏幕高，已扣任务栏）。</p>
+<h2 id="12菜单构建4656行">1.2 菜单构建（46–56 行）</h2>
+<p><strong>功能</strong>：生成右侧抽屉里的二级功能列表，内容随主板&quot;接口 2 类型&quot;变化。</p>
+<pre class="code">
+function buildMenu() {
+    var m = [&quot;局放监测&quot;];
+    if (AppCore.model.sensor2Type === 1) m.push(&quot;弧光保护&quot;);
+    if (AppCore.model.sensor2Type === 3) m.push(&quot;机械特性&quot;);
+    m.push(&quot;事件记录&quot;); m.push(&quot;功能设置&quot;); m.push(&quot;人脸库&quot;); m.push(&quot;文件管理&quot;);
+    m.push(&quot;运行自检&quot;);
+    return m;
+}
+property var menu: buildMenu()
+</pre>
+<p><strong>实现与数据流</strong>：</p>
+<ul><li><code>sensor2Type</code> 来自 <code>control</code> map（点表 0x0019）：1=弧光、3=机械特性、2=烟感、0=不用。</li><li>菜单是<strong>计算出来的数组</strong>，不是写死的列表；<code>controlChanged</code> 时在 <code>Connections</code> 里重算（§1.11）。</li><li>为什么按类型显隐：主板没接弧光/机械特性时，对应页面没有数据源，菜单里出现只会让运维点进一个空页。</li></ul>
+<p><strong>注意</strong>：<code>运行自检</code> 必须放在屏上可达的位置——现场没有 SSH，进不去就等于没有这个能力。</p>
+<h2 id="13熄屏计时5962行">1.3 熄屏计时（59–62 行）</h2>
+<p><strong>功能</strong>：按主板&quot;背光延时&quot;设置自动黑屏；有人操作就重置。</p>
+<pre class="code">
+property int idleSec: 0
+readonly property bool blanked: AppCore.model.backlightMin &gt; 0 &amp;&amp;
+                                idleSec &gt;= AppCore.model.backlightMin * 60
+Timer { interval: 1000; running: true; repeat: true; onTriggered: root.idleSec += 1 }
+</pre>
+<p><strong>实现要点</strong>：</p>
+<ul><li><code>backlightMin</code> = 0 表示&quot;常亮&quot;，所以先判 <code>&gt; 0</code> 再判时间，否则 0 分钟会被算成&quot;立刻黑屏&quot;。</li><li><code>blanked</code> 是<strong>派生值</strong>，不手动置位；三个唤醒源只做一件事——把 <code>idleSec</code> 清零（触摸遮罩、<code>goTo</code>、人体感应/<code>activity</code>）。</li></ul>
+<p><strong>数据流</strong>：<code>backlightMin</code> ← 0x0038；<code>idleSec</code> 本地每秒 +1；<code>blanked</code> 驱动遮罩透明度。</p>
+<h2 id="14统一导航71102行">1.4 统一导航（71–102 行）</h2>
+<p><strong>功能</strong>：所有入口（底栏、菜单、页面内跳转、主板下发）都汇到 <code>goTo(section)</code>，由它完成&quot;关抽屉、改标题、复位熄屏、同步高亮、切页面&quot;。</p>
+<pre class="code">
+property string currentPageUrl: &quot;pages/PrimaryDiagram.qml&quot;
+
+function navGo(url) {
+    if (url === currentPageUrl) return;   // 同一页：什么都不做
+    pageHost.show(url);
+    currentPageUrl = url;
+}
+
+function goTo(section) {
+    menuDrawer.close();
+    root.pageTitle = section;
+    root.idleSec = 0;
+    var idx = root.tabs.indexOf(section);
+    bottomNav.activeIndex = idx;
+    var urlMap = { &quot;一次图&quot;: &quot;pages/PrimaryDiagram.qml&quot;, ... };
+    if (urlMap[section]) navGo(urlMap[section]);
+    else navGo(&quot;pages/PrimaryDiagram.qml&quot;);
+}
+</pre>
+<p><strong>实现要点</strong>：</p>
+<ul><li><code>navGo</code> 的提前返回是关键：重复点当前 Tab 不重建、不重置滚动位置。</li><li><code>idx = tabs.indexOf(section)</code>：二级页不在 <code>tabs</code> 里，得到 −1，底栏自然不高亮任何 Tab。</li><li><code>urlMap</code> 是<strong>唯一 section→文件 的映射</strong>；未知 section 兜底回一次图，避免白屏。</li></ul>
+<p><strong>数据流</strong>：</p>
+<pre class="code">
+点击 → goTo(&quot;事件记录&quot;)
+     → pageTitle=&quot;事件记录&quot;（顶栏立即变）
+     → idleSec=0（亮屏）
+     → bottomNav.activeIndex=-1（无 Tab 高亮）
+     → urlMap 查得 pages/EventLog.qml → show() → 该 Loader visible=true
+</pre>
+<h2 id="15画布缩放104113行">1.5 画布缩放（104–113 行）</h2>
+<p><strong>功能</strong>：把 600×1024 的设计稿整体映射到真实窗口，并作为所有页面的父容器。</p>
+<pre class="code">
+Item {
+    id: canvas
+    width: 600; height: 1024
+    anchors.centerIn: parent
+    scale: Math.min(root.width / 600, root.height / 1024)
+    opacity: 1.0
+}
+</pre>
+<p><strong>实现要点</strong>：<code>scale</code> 取宽高比例的<strong>较小值</strong>，保证不变形、只留边；<code>anchors.centerIn</code> 让留边均分。<code>opacity: 1.0</code> 是刻意保留的：通信中断时<strong>只灰内容区</strong>（<code>pageHost</code>），顶栏不跟着变淡，否则&quot;通信中断&quot;这个故障提示自己先看不清了。</p>
+<h2 id="16顶栏115142行">1.6 顶栏（115–142 行）</h2>
+<p><strong>功能</strong>：显示当前页名、通信状态、时钟，提供菜单入口。</p>
+<pre class="code">
+Label { text: root.pageTitle; ... }
+Label { text: AppCore.model.deviceStatus.comm === false ? &quot;通信:中断&quot; : &quot;通信:正常&quot;
+        color: ... ? &quot;#ff8a8a&quot; : &quot;#bfe0ff&quot; }
+Label { id: clockLabel; text: &quot;00:00:00&quot; }
+Button { text: &quot;☰&quot;; onClicked: menuDrawer.open() }
+Timer { interval: 1000; running: true; repeat: true
+        onTriggered: clockLabel.text = Qt.formatTime(new Date(), &quot;hh:mm:ss&quot;) }
+</pre>
+<p><strong>实现要点</strong>：</p>
+<ul><li>通信状态是<strong>声明式绑定</strong>，断连自动变红、恢复自动变蓝，不靠 <code>onCommLost</code> 命令式改（早期版本那样写过，恢复时忘了改回来）。</li><li>时钟每秒刷一次显示，<strong>只影响这一个 Label</strong>，不触发整页重算。</li><li>标题绑 <code>pageTitle</code>，由 <code>goTo</code> 统一改，页面自己不改标题。</li></ul>
+<p><strong>数据流</strong>：<code>comm</code> ← <code>deviceStatus</code>（通信层）；<code>pageTitle</code> ← 本地导航；时钟 ← 本地 <code>Date</code>。</p>
+<h2 id="17页面宿主150212行全文件最关键">1.7 页面宿主（150–212 行）——全文件最关键</h2>
+<p><strong>功能</strong>：同时持有 14 个页面实例，决定&quot;哪一个可见&quot;，并在后台把没建过的页面补建出来。</p>
+<pre class="code">
+Item {
+    id: pageHost
+    anchors.top: topBar.bottom
+    anchors.bottom: bottomNav.top
+    opacity: AppCore.model.deviceStatus.comm === false ? 0.45 : 1.0
+    enabled: AppCore.model.deviceStatus.comm !== false
+
+    readonly property var pageUrls: [ ...14 个路径... ]
+    property string currentUrl: &quot;&quot;
+    property int preloadIdx: 1
+
+    Repeater {
+        model: pageHost.pageUrls
+        delegate: Loader {
+            property string pageUrl: modelData
+            property bool wanted: false
+            anchors.fill: parent
+            active: wanted          // ← 懒加载开关
+            source: pageUrl         // ← 静态绑定，不在运行期改
+            visible: false
+        }
+    }
+
+    function show(url) {
+        for (var i = 0; i &lt; pageRep.count; ++i) {
+            var ld = pageRep.itemAt(i);
+            if (ld.pageUrl === url) { ld.wanted = true; ld.visible = true; }
+            else if (ld.visible)    { ld.visible = false; }
+        }
+        currentUrl = url;
+    }
+
+    Component.onCompleted: show(&quot;pages/PrimaryDiagram.qml&quot;)
+
+    Timer { interval: 400; repeat: true
+            running: pageHost.preloadIdx &lt; pageHost.pageUrls.length
+            onTriggered: { pageRep.itemAt(pageHost.preloadIdx).wanted = true;
+                           pageHost.preloadIdx += 1; } }
+}
+</pre>
+<p><strong>实现要点</strong>：</p>
+<ul><li class='ol'><strong>一个页面一个 Loader</strong>：<code>Repeater</code> 按 <code>pageUrls</code> 生成 14 个；<code>pageUrl</code> 记住自己的地址，<code>show()</code> 靠它匹配。</li><li class='ol'><strong><code>active</code> 才是懒加载开关</strong>：<code>source</code> 一直绑着，但 <code>active:false</code> 时不建；置 true 才真正创建。注释里写明：运行期改 <code>source</code> 实测无效（<code>Loader.status</code> 一直是 <code>Null</code>）。</li><li class='ol'><strong><code>show()</code> 只改两个布尔</strong>：目标页 <code>wanted=true</code>（首次构建）、<code>visible=true</code>；其他页只把 <code>visible</code> 置 false，<strong>不销毁</strong>——这就是切页快、滚动位置保留的原因。</li><li class='ol'><strong>首屏 + 预建</strong>：<code>onCompleted</code> 先建一次图；之后每 400 ms 把 <code>preloadIdx</code> 那一页建出来，18 页约 5 秒建完，不抢首屏。</li><li class='ol'><strong>通信中断降级</strong>：<code>opacity 0.45 + enabled false</code>，数据冻结但不清零、不闪烁；顶栏保持清晰。</li></ul>
+<p><strong>数据流</strong>：</p>
+<pre class="code">
+goTo(section) → navGo(url) → show(url)
+  → 遍历 14 个 Loader：匹配者 wanted=true/visible=true，其余 visible=false
+  → 页面首次被 wanted 时才开始构建，之后一直复用
+</pre>
+<p><strong>代价</strong>：14 份页面对象常驻。所有页面内定时器必须 <code>running: page.visible</code>，否则后台一起跑（§8.3）。</p>
+<h2 id="18底栏挂载与熄屏遮罩214234行">1.8 底栏挂载与熄屏遮罩（214–234 行）</h2>
+<p><strong>功能</strong>：把 5 个一级 Tab 放到底部；最上层再盖一张黑遮罩实现熄屏。</p>
+<pre class="code">
+BottomNav {
+    id: bottomNav
+    height: 92
+    onNav: function(idx){ if (idx &gt;= 0 &amp;&amp; idx &lt; root.tabs.length) root.goTo(root.tabs[idx]); }
+}
+
+Rectangle {
+    anchors.fill: parent
+    color: &quot;#000000&quot;
+    opacity: root.blanked ? 1 : 0
+    enabled: root.blanked
+    visible: opacity &gt; 0
+    Behavior on opacity { NumberAnimation { duration: 300 } }
+    MouseArea { anchors.fill: parent; onClicked: root.idleSec = 0 }
+}
+</pre>
+<p><strong>实现要点</strong>：</p>
+<ul><li>底栏只上报&quot;第几个 Tab&quot;，由 <code>main.qml</code> 翻译成 section 再 <code>goTo</code>；底栏本身不认识页面路径。</li><li>遮罩放在 <code>canvas</code> 内、所有内容之上（后声明即在上层），<code>enabled: blanked</code> 确保黑屏时点不到下面的按钮。</li><li>任意点一下遮罩 = 唤醒（<code>idleSec=0</code>），不区分点在哪。</li></ul>
+<h2 id="19抽屉菜单238256行">1.9 抽屉菜单（238–256 行）</h2>
+<p><strong>功能</strong>：右侧滑出二级功能列表。</p>
+<pre class="code">
+Drawer {
+    width: 300; height: root.height
+    edge: Qt.RightEdge
+    ListView { model: root.menu; delegate: ItemDelegate { text: modelData
+        onClicked: root.goTo(modelData) } }
+}
+</pre>
+<p><strong>实现要点</strong>：<code>Drawer</code> 属于窗口级、<strong>不放在 canvas 里</strong>，所以不受 600×1024 缩放影响（它按真实像素展开，手指更好点）。列表直接绑 <code>root.menu</code>，菜单数组一变，抽屉内容自动更新。</p>
+<h2 id="110提示条261304行">1.10 提示条（261–304 行）</h2>
+<p><strong>功能</strong>：所有写操作的回执都从这里出——成功绿、失败红、2.8 秒自动消失。</p>
+<pre class="code">
+Rectangle {
+    property bool good: true
+    property bool showing: false
+    TextMetrics { id: toastMetrics; font: toastText.font; text: toastText.text }
+    width: Math.min(root.width - 24, Math.max(240, toastMetrics.width + 40))
+    opacity: toast.showing ? 1 : 0
+    visible: toast.showing
+    z: 200
+    function show(msg, ok) {
+        toastText.text = msg;
+        toast.good = (ok !== false);
+        toast.showing = true;
+        toastTimer.restart();
+    }
+}
+</pre>
+<p><strong>实现要点</strong>：</p>
+<ul><li><strong>宽度用 <code>TextMetrics</code> 独立量</strong>：不能读 <code>toastText.contentWidth</code>，因为 Label 的宽又绑父宽，两者互相依赖会触发 <code>Binding loop</code> 警告刷屏。</li><li><strong>可见性用显式 <code>showing</code></strong>：早先写 <code>visible: opacity &gt; 0.01</code>，依赖动画中间值，软件渲染下抓不到稳定状态，排查时误判&quot;没显示&quot;。</li><li><code>ok !== false</code>：调用方漏传 <code>ok</code> 时按成功处理，避免&quot;没传参数就显示红的&quot;。</li></ul>
+<p><strong>数据流</strong>：<code>SwitchBoardModel.controlFeedback(text, ok)</code> → <code>Connections</code> → <code>toast.show()</code>；<code>AppCore</code> 侧的导出提示也走同一个出口。</p>
+<h2 id="111认证挂载与三组接线307343行">1.11 认证挂载与三组接线（307–343 行）</h2>
+<p><strong>功能</strong>：挂载全屏认证弹层；接收 C++ 的三类事件：请求认证、请求跳转、活动复位、菜单重建、人体感应、下发回执。</p>
+<pre class="code">
+FaceAuthDialog {
+    id: faceAuth
+    x: Math.round((root.width - width) / 2)
+    y: Math.round((root.height - height) / 2)
+    z: 100
+    property string pendingAction: &quot;&quot;
+    onAccepted: AppCore.executeAuth(faceAuth.pendingAction, faceAuth.authMethod)
+}
+
+Connections {
+    target: AppCore
+    function onRequestFaceAuth(operation, action) {
+        faceAuth.operation = operation; faceAuth.pendingAction = action; faceAuth.open();
+    }
+    function onRequestOpenSection(section) { root.goTo(section) }
+    function onActivity() { root.idleSec = 0 }
+}
+Connections {
+    target: AppCore.model
+    function onControlChanged() {
+        root.menu = root.buildMenu();
+        if (root.pageTitle === &quot;弧光保护&quot; &amp;&amp; AppCore.model.sensor2Type !== 1) root.goTo(&quot;一次图&quot;);
+        if (root.pageTitle === &quot;机械特性&quot; &amp;&amp; AppCore.model.sensor2Type !== 3) root.goTo(&quot;一次图&quot;);
+    }
+    function onDeviceStatusChanged() { if (AppCore.model.humanPresent) root.idleSec = 0; }
+    function onControlFeedback(text, ok) { toast.show(text, ok); }
+}
+</pre>
+<p><strong>实现要点</strong>：</p>
+<ul><li>弹层用<strong>绝对坐标居中</strong>（不在布局里），<code>z:100</code> 盖住页面和底栏，但低于提示条 <code>z:200</code>，这样&quot;下发失败&quot;的提示不会被弹层盖住。</li><li><code>pendingAction</code> 暂存动作码，<code>onAccepted</code> 才把它交给 <code>executeAuth</code>；弹层本身不执行任何动作。</li><li><code>onControlChanged</code> 做两件事：重建菜单（外设类型可能变了）、把正在看的&quot;已失效页面&quot;退回一次图。</li><li><code>onDeviceStatusChanged</code> 只关心 <code>humanPresent</code>：人靠近就唤醒。</li><li>注意 <code>target</code> 不同：认证/跳转在 <code>AppCore</code>，数据相关在 <code>AppCore.model</code>，接错对象永远收不到。</li></ul>
+<h2 id="112一次点击与一次写操作的完整链路">1.12 一次点击与一次写操作的完整链路</h2>
+<p><strong>点底部 Tab</strong>：</p>
+<pre class="code">
+BottomNav.onNav(idx) → main.goTo(tabs[idx])
+  → menuDrawer.close() → pageTitle/tab 高亮/idleSec
+  → urlMap → pageHost.show(url) → Loader.visible 切换
+  → 目标页若首次：构建（400 ms 预建通常已建好）→ 页面自身绑定开始取数
+</pre>
+<p><strong>一次高危操作</strong>：</p>
+<pre class="code">
+PrimaryDiagram 按钮 → requestFaceAuth(&quot;禁止合闸 投入&quot;,&quot;noClose_on&quot;)
+  → main 打开弹层 → 人脸 600 ms 一帧，1:N 比对
+  → 通过 → accepted() → executeAuth(&quot;noClose_on&quot;,&quot;face&quot;)
+  → SwitchBoardModel.setNoClose(true) → 0x05 线圈 13
+  → 回执 → 回读（本项无回读位）→ controlFeedback(&quot;已下发…请现场确认&quot;, true)
+  → main.toast 显示；同时审计落库、必要时触发录像
+</pre>
+<p>---</p>
+<h1 id="第二部分底栏BottomNavqml39行">第二部分 底栏 <code>BottomNav.qml</code>（39 行）</h1>
+<p><strong>功能</strong>：5 个一级 Tab 的显示与点击上报；高亮由外部 <code>activeIndex</code> 控制。</p>
+<pre class="code">
+ToolBar {
+    id: nav
+    property int activeIndex: 0
+    signal nav(int index)
+    RowLayout {
+        Repeater {
+            model: [&quot;一次图&quot;, &quot;装置状态&quot;, &quot;无线测温&quot;, &quot;环境监控&quot;, &quot;视频&quot;]
+            delegate: Button {
+                text: modelData
+                checkable: true
+                checked: index === nav.activeIndex
+                onClicked: nav.nav(index)
+            }
+        }
+    }
+}
+</pre>
+<p><strong>实现梳理</strong>：</p>
+<table><tr><th>部分</th><th>干了什么</th><th>数据从哪来</th></tr><tr><td><code>activeIndex</code></td><td>决定哪一个按钮高亮</td><td><code>main.goTo</code> 写入；二级页时为 −1，全不高亮</td></tr><tr><td><code>signal nav(int)</code></td><td>只上报&quot;第几个&quot;，由 <code>main</code> 翻译成页面</td><td>点击</td></tr><tr><td><code>Repeater + 内联数组</code></td><td>生成 5 个等宽按钮</td><td>硬编码</td></tr></table>
+<p><strong>为什么这样设计</strong>：底栏不持有路由表，避免&quot;底栏也知道页面路径&quot;造成两处真相。<code>checked</code> 绑定 <code>activeIndex</code>，导航一处改、底栏自动跟着亮。</p>
+<p><strong>代价</strong>：5 个名字在 <code>main.tabs</code> 和这里各写一份，改一处忘另一处会错位（§9.2 #8）。更彻底的做法是把 <code>main.tabs</code> 作为 <code>model</code> 传进来，当前没做。</p>
+<p>---</p>
+<h1 id="第三部分认证弹层FaceAuthDialogqml269行">第三部分 认证弹层 <code>FaceAuthDialog.qml</code>（269 行）</h1>
+<p><strong>功能</strong>：高风险操作的统一身份证明入口。支持人脸（1:N）与密码（0x0039）两种方式；<strong>只证明身份，不执行动作</strong>。</p>
+<h2 id="31对外契约">3.1 对外契约</h2>
+<table><tr><th>成员</th><th>类型</th><th>作用</th></tr><tr><td><code>operation</code></td><td>string</td><td>显示给用户的操作名（&quot;禁止合闸 投入&quot;）</td></tr><tr><td><code>pendingAction</code></td><td>string（由 main 附加）</td><td>动作码，通过后交给 <code>executeAuth</code></td></tr><tr><td><code>authMethod</code></td><td>string</td><td><code>&quot;face&quot;</code> / <code>&quot;password&quot;</code>，随审计落库</td></tr><tr><td><code>scanText</code></td><td>string</td><td>扫描区的实时提示</td></tr><tr><td><code>tries</code></td><td>int</td><td>已尝试帧数，20 次熔断</td></tr><tr><td><code>accepted()</code> / <code>rejected()</code></td><td>信号</td><td>结果出口</td></tr></table>
+<h2 id="32打开关闭与复位onOpenedonClosedreset">3.2 打开、关闭与复位（<code>onOpened / onClosed / reset</code>）</h2>
+<p><strong>功能</strong>：每次打开都从干净状态开始，避免上一轮的&quot;已通过&quot;残留；打开即预热取帧。</p>
+<pre class="code">
+function reset() {
+    usePassword = false; authMethod = &quot;face&quot;; pwdInput.text = &quot;&quot;
+    scanState = &quot;idle&quot;; scanText = &quot;请正对柜前摄像头&quot;
+    whoName = &quot;&quot;; whoScore = 0; tries = 0
+    scanTimer.stop(); acceptTimer.stop()
+}
+onOpened: {
+    reset()
+    AppCore.subsys.faceWarmStart()   // 预热低频 RTSP，否则每次尝试重连（实测一次授权 24 秒）
+    scanTimer.start()
+}
+onClosed: { scanTimer.stop(); acceptTimer.stop(); AppCore.subsys.faceWarmStop() }
+</pre>
+<p><strong>实现梳理</strong>：<code>main.qml</code> 只做三步——写 <code>operation</code>、写 <code>pendingAction</code>、<code>open()</code>；其余（复位、预热、起扫描、停预热）都由弹层自己在 <code>onOpened/onClosed</code> 完成。这样&quot;打开认证&quot;只有一个入口，不会出现某页忘了复位。</p>
+<h2 id="33扫描循环600ms一帧20帧熔断">3.3 扫描循环（600 ms 一帧，20 帧熔断）</h2>
+<p><strong>功能</strong>：弹层打开期间持续请求识别，直到成功、取消或超时。</p>
+<pre class="code">
+Timer {
+    interval: 600; repeat: true; running: false
+    onTriggered: {
+        if (dlg.tries &gt;= 20) { stop(); scanText += &quot;（已尝试 12 秒，可重试或用密码）&quot;; return; }
+        dlg.tries += 1;
+        AppCore.subsys.recognizeFaceAsync();
+    }
+}
+</pre>
+<p><strong>数据流</strong>：</p>
+<pre class="code">
+Timer 触发 → recognizeFaceAsync()（立即返回，不阻塞 UI）
+   → 后台取帧/检测/比对
+   → faceRecognizeDone(map)
+   → Connections → applyResult(map)
+</pre>
+<p><strong>为什么异步</strong>：同步版 <code>recognizeFace()</code> 在视频页关着时要冷启 RTSP，1~4 秒，会把 Modbus 轮询和触摸一起卡住（实测主板读超时）。异步版立刻返回，结果用信号带回。</p>
+<h2 id="34结果处理applyResult">3.4 结果处理（<code>applyResult</code>）</h2>
+<p><strong>功能</strong>：把识别结果翻译成&quot;通过/继续扫/换密码&quot;，并处理失败原因。</p>
+<pre class="code">
+function applyResult(r) {
+    if (dlg.authMethod === &quot;face&quot;) return;       // 已通过：忽略后续帧
+    if (r.ok) { dlg.authMethod = &quot;face&quot;; dlg.scanText = &quot;认证通过：&quot; + r.name; acceptTimer.start(); return; }
+    ...按 r.reason 拼提示...
+}
+</pre>
+<p><strong>实现梳理</strong>：</p>
+<ul><li><strong>先判&quot;已通过&quot;</strong>：通过后仍会有在途结果回来，不拦就会重复触发。</li><li>成功不立刻关，启动 800 ms <code>acceptTimer</code>，让人看清&quot;认证通过：某某&quot;再 <code>accepted()</code>。</li><li>失败按 <code>reason</code> 分文案：<code>no_model</code>（模型未就绪，建议密码）、<code>no_frame</code>（取不到画面）、<code>no_face</code>（没脸）、<code>db_unavailable/empty_db/unknown</code>（库问题，带 <code>detail</code>）。</li><li>相似度不达标时给出&quot;最像谁、多少分、阈值多少&quot;，但明确写&quot;不像&quot;，不暗示&quot;就是此人&quot;。</li></ul>
+<h2 id="35画面区12-09起AiCameraViewC直画帧">3.5 画面区（12-09 起：<code>AiCameraView</code> C++ 直画帧）</h2>
+<p><strong>功能</strong>：显示实时预览，让人知道自己有没有在画面里。</p>
+<pre class="code">
+AiCameraView { anchors.fill: parent; rotate: 0 }   // C++ 自绘，内部每 66 ms 画一帧最新画面
+</pre>
+<p><strong>实现梳理</strong>：</p>
+<ul><li><code>AiCameraView</code> 是 C++ 的 <code>QQuickPaintedItem</code>：<strong>帧到了直接画</strong>，不再走 <code>image://aiface/live?时间戳</code></li></ul>
+<p>  （换 URL 反而要重新解码，15 fps 下开销大）。</p>
+<ul><li>等比 Fit（<code>qMin</code>，12-09 由 Crop 改）；取景框已按帧比例做成竖框（160×270 / 110×186），</li></ul>
+<p>  比例一致时等价于铺满。</p>
+<ul><li>取不到帧时显示占位提示，不显示黑块（避免误判&quot;摄像头坏了&quot;）。</li><li><strong>历史</strong>：11 月版本是 <code>Image { source: &quot;image://aiface/live?&quot;+Date.now() }</code> + 500 ms Timer，已删除。</li></ul>
+<h2 id="36密码态与按钮">3.6 密码态与按钮</h2>
+<p><strong>功能</strong>：人脸不可用时兜底；也允许直接切密码。</p>
+<pre class="code">
+TextField { id: pwdInput; echoMode: TextInput.Password; ... }
+Button { text: &quot;用密码&quot;; onClicked: { dlg.usePassword = true; scanTimer.stop() } }
+Button { text: &quot;确认&quot;; enabled: pwdInput.text.length &gt; 0
+         onClicked: { if (AppCore.model.verifyPassword(pwdInput.text)) {
+                           dlg.authMethod = &quot;password&quot;; dlg.close(); dlg.accepted()
+                       } else { pwdTip.text = &quot;密码错误&quot;; pwdInput.text = &quot;&quot; } } }
+</pre>
+<p><strong>梳理</strong>：密码比对在 C++（<code>verifyPassword</code> 与 0x0039 比对），QML 不存明文、不比长度；错误只提示，不锁定（锁定策略在主板上）。</p>
+<h2 id="37状态机">3.7 状态机</h2>
+<pre class="code">
+closed → openDialog() → scanning(人脸)
+   ├ 识别通过 → passed(800 ms) → accepted() → main.executeAuth()
+   ├ 切密码 → password → 正确 → accepted()
+   ├ 20 帧未过 → timeout(可重试/切密码)
+   └ 取消 → rejected()
+</pre>
+<p><strong>设计原因</strong>：状态出口只有 <code>accepted/rejected</code> 两个，<code>main.qml</code> 不需要知道中间过程；动作码只在 <code>accepted</code> 后使用一次。</p>
+<p>---</p>
+<h1 id="第四部分通用组件4个文件113行">第四部分 通用组件（4 个文件 / 113 行）</h1>
+<p>四个组件都很小，作用只有一个：<strong>把&quot;到处长得一样&quot;的东西固定下来</strong>。</p>
+<h2 id="41PageHeaderqml22行">4.1 <code>PageHeader.qml</code>（22 行）</h2>
+<p><strong>功能</strong>：页头&quot;色条 + 标题 + 可选副标题&quot;。</p>
+<pre class="code">
+Item {
+    property string title: &quot;&quot;
+    property string subtitle: &quot;&quot;
+    implicitHeight: 44
+    Rectangle { width: 4; height: 22; color: Theme.accent; ... }
+    Label { text: title; font.pixelSize: 20; font.bold: true }
+    Label { text: subtitle; visible: subtitle !== &quot;&quot;; color: Theme.muted }
+}
+</pre>
+<p><strong>梳理</strong>：只包标题，不包滚动容器——各页滚动结构不同，谁用谁自己决定外层怎么滚。当前只有 6 页使用，其余手写标题（§9.2 #7）。</p>
+<h2 id="42StatusDotqml26行">4.2 <code>StatusDot.qml</code>（26 行）</h2>
+<p><strong>功能</strong>：一个&quot;在线/离线&quot;小圆点。</p>
+<pre class="code">
+Rectangle {
+    property bool online: true
+    width: 8; height: 8; radius: 4
+    color: online ? Theme.success : &quot;#b9c0c7&quot;
+}
+</pre>
+<p><strong>梳理</strong>：颜色只有两态，不做闪烁——闪烁在工业屏上会被误读成&quot;正在通信&quot;。</p>
+<h2 id="43StatusPillqml33行">4.3 <code>StatusPill.qml</code>（33 行）</h2>
+<p><strong>功能</strong>：继电器/开关量的&quot;闭合/断开&quot;胶囊标签。</p>
+<pre class="code">
+Rectangle {
+    property bool closed: false
+    property string label: &quot;&quot;
+    color: closed ? &quot;#fde8e8&quot; : &quot;#eef1f4&quot;
+    Label { text: label + (closed ? &quot; 闭合&quot; : &quot; 断开&quot;)
+            color: closed ? Theme.danger : &quot;#6b7480&quot; }
+}
+</pre>
+<p><strong>梳理</strong>：<strong>红=闭合</strong>是全项目统一约定（闭合意味着有输出/危险）。组件只负责显示，不判断该不该闭合。</p>
+<h2 id="44StatusBitqml32行">4.4 <code>StatusBit.qml</code>（32 行）</h2>
+<p><strong>功能</strong>：7 路开入的单个位显示（&quot;合位/分位/试验位…&quot;）。</p>
+<pre class="code">
+Column {
+    property string name: &quot;&quot;
+    property bool on: false
+    spacing: 4
+    Rectangle { width: 10; height: 10; radius: 5; color: on ? Theme.success : &quot;#c9ced6&quot; }
+    Label { text: name; ... }
+    Label { text: on ? &quot;1&quot; : &quot;0&quot;; color: on ? Theme.success : Theme.muted }
+}
+</pre>
+<p><strong>梳理</strong>：一行&quot;点名 + 灯 + 0/1&quot;。用 <code>Column</code> 时子项要 <code>anchors.horizontalCenter</code> 才居中（组件里已写）。</p>
+<p><strong>为什么只有这四个</strong>：它们&quot;语义单一、样式固定&quot;。卡片、按钮组在不同页面尺寸/间距有差异，抽出来要传一堆参数，不如各页自己写（代价见 §0.8 第 4 条）。</p>
+<p>---</p>
+<blockquote><strong>旧基线（重构前，仅供参考）</strong>：本节按重构前 14 页基线书写；当前为 <strong>18 页</strong>（<code>pages/</code> 23 个 QML 文件），页面骨架套路不变，数量以当前为准。</blockquote>
+<h1 id="第五部分页面共同骨架当前18个页面旧基线为14个">第五部分 页面共同骨架（当前 18 个页面；旧基线为 14 个）</h1>
+<p>看懂这一部分，后面每一页只需要关注&quot;这一页特有的那几段&quot;。</p>
+<h2 id="51标准结构">5.1 标准结构</h2>
+<pre class="code">
+Page {
+    id: page
+    background: Rectangle { color: Theme.pageBg }
+
+    property var st: AppCore.model.deviceStatus   // 取数（按页需要）
+    ...
+    Flickable {                                    // 或 ScrollView（多数页用裸 Flickable）
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: Math.max(col.implicitHeight, page.height)
+        boundsBehavior: Flickable.StopAtBounds
+        ColumnLayout {
+            width: parent.width
+            ...
+        }
+    }
+}
+</pre>
+<p><strong>为什么常是裸 <code>Flickable</code></strong>：板上 <code>ScrollView</code> 实测拖不动/滚不动（嵌套后手势被吞），裸 <code>Flickable</code> 可控。</p>
+<p><strong>为什么 <code>contentHeight</code> 要 <code>Math.max(..., page.height)</code></strong>：内容不满一屏时，Flickable 高度仍撑满，卡片不会被挤在顶部、下方留一条背景色断层。</p>
+<h2 id="52取数三种套路">5.2 取数三种套路</h2>
+<table><tr><th>套路</th><th>页面例子</th><th>实现</th><th>刷新</th></tr><tr><td>绑整块 map</td><td><code>DeviceStatus</code>（<code>deviceStatus</code>）、<code>PrimaryDiagram</code>（<code>primaryDiagram</code>）</td><td><code>property var st: AppCore.model.deviceStatus</code></td><td>C++ 通知 → 全页重算</td></tr><tr><td>绑 list</td><td><code>TempMonitor</code>（<code>tempPoints</code>）、<code>EnvMonitor</code>（<code>envSensors</code>）</td><td><code>Repeater { model: ... }</code></td><td>同上</td></tr><tr><td>快照 + 定时器</td><td><code>SystemCheck</code>（<code>selfCheck()</code>）、<code>EventLog</code>（<code>auditStats()</code>）</td><td>定时器调 <code>Q_INVOKABLE</code> 赋给属性</td><td>页面自己控制节奏</td></tr></table>
+<p><code>Q_INVOKABLE</code> <strong>没有变更通知</strong>：调一次拿一次快照，不会自动更新；必须配定时器或手动刷新。</p>
+<h2 id="53布局四条硬规则">5.3 布局四条硬规则</h2>
+<table><tr><th>规则</th><th>错误写法</th><th>后果</th></tr><tr><td>宽度绑视口</td><td><code>width: parent.width</code>（在布局里）</td><td>卡片只剩 87/136 px</td></tr><tr><td>高度走布局</td><td><code>height: 52</code></td><td>被忽略，实际用 <code>implicitHeight</code></td></tr><tr><td>吸收余量</td><td>全部写死高度</td><td>底部大片空白</td></tr><tr><td>一行多按钮给死宽</td><td>只写 <code>fillWidth</code></td><td>最后一个被挤出屏幕</td></tr></table>
+<p>补充：<code>Layout.preferredWidth</code> 定宽、<code>Layout.fillHeight: true</code> 吸收剩余高度、<code>Column</code> 子项要 <code>horizontalCenter</code> 才居中。</p>
+<h2 id="54页面定时器与弹窗">5.4 页面定时器与弹窗</h2>
+<ul><li>页面内定时器一律 <code>running: page.visible</code>（常驻页面，否则后台跑）。</li><li>弹窗两种：<code>Dialog</code>（带标准按钮，手动算 <code>x/y</code> 居中）与 <code>Popup</code>（自定义内容，<code>modal</code>）。<code>FileManager</code>/<code>FaceLibrary</code> 的弹窗可 <code>anchors.centerIn</code>，因为它们在页面内部；<code>FaceAuthDialog</code> 在窗口级，只能绝对坐标。</li></ul>
+<h2 id="55页面与全局的分工">5.5 页面与全局的分工</h2>
+<table><tr><th>事情</th><th>页面做</th><th>全局做（main）</th></tr><tr><td>标题</td><td>提供内容</td><td>顶栏显示 <code>pageTitle</code></td></tr><tr><td>跳转</td><td>调 <code>AppCore.requestOpenSection</code></td><td><code>goTo</code> 执行</td></tr><tr><td>认证</td><td>调 <code>requestFaceAuth</code></td><td>弹层 + <code>executeAuth</code></td></tr><tr><td>提示</td><td>不自己弹条</td><td><code>controlFeedback</code> → toast</td></tr><tr><td>熄屏</td><td>不参与</td><td>任意点击/<code>goTo</code> 复位</td></tr></table>
+<p>页面<strong>不碰全局状态</strong>，只发请求；这是&quot;页面可替换、全局逻辑只有一份&quot;的基础。</p>
+<p>---</p>
+<h1 id="第六部分一级页面底部5个Tab">第六部分 一级页面（底部 5 个 Tab）</h1>
+<h2 id="61一次系统图PrimaryDiagramqml249行">6.1 一次系统图 <code>PrimaryDiagram.qml</code>（249 行）</h2>
+<p><strong>这一页干什么</strong>：用一张单线图回答&quot;柜子现在什么状态、能不能操作&quot;，并把四个高危操作入口放在图下方。</p>
+<p><strong>为什么需要它</strong>：运维在柜前第一眼看的是&quot;断路器合没合、手车在哪、接地刀合没合、有没有带电&quot;。这些位如果只做成文字列表，需要逐条读；画成图可以一眼判断。</p>
+<h3 id="界面结构">界面结构</h3>
+<pre class="code">
+Page
+└─ ColumnLayout（内容一屏放下，不需要滚动）
+   ├─ 标题行「开关柜一次系统图」
+   ├─ 单线图（Canvas 画母线 / 断路器 / 手车 / 接地刀 / 柜体）
+   ├─ 状态行（断路器、手车、接地刀、储能、带电）
+   ├─ 高危操作 2×2：禁止合闸投入/解除、挂牌/摘牌、带电检测自检
+   ├─ 回读能力提示（有无回读位）
+   ├─ 挂牌状态行（含&quot;来源不明&quot;红字）
+   └─ 底部 2 按钮：遥控分闸（红）、装置复归（灰）
+</pre>
+<p><strong>为什么这一页不滚动</strong>：所有关键状态必须在 1 米外一屏看全；需要滚动就意味着&quot;下面的信息会被忽略&quot;。</p>
+<h3 id="数据流">数据流</h3>
+<table><tr><th>显示</th><th>来源</th><th>变化时</th></tr><tr><td>断路器/手车/接地刀/储能/带电</td><td><code>AppCore.model.primaryDiagram</code>（<code>pd</code>）</td><td><code>primaryDiagramChanged</code> → 整页重绑</td></tr><tr><td>挂牌状态、禁合/挂牌掩码、总许可</td><td><code>AppCore.model.control</code>（<code>control</code>）</td><td><code>controlChanged</code></td></tr><tr><td>操作按钮的可用性</td><td><code>controlEnabled</code></td><td>同上</td></tr></table>
+<h3 id="关键实现">关键实现</h3>
+<p><strong>① 断路器必须三态，不能 <code>bool</code> 一刀切</strong></p>
+<pre class="code">
+property int bstate: (pd &amp;&amp; pd.breakerState !== undefined)
+                     ? pd.breakerState
+                     : ((pd &amp;&amp; pd.breaker) ? 1 : 0)
+</pre>
+<ul><li>功能：优先用 C++ 给的三态（0 分 / 1 合 / 2 未知），没有三态时才退回 <code>bool</code>。</li><li>原因：合位、分位两个辅助接点都断（掉线）时，<code>!分位</code> 会把&quot;信号丢失&quot;判成&quot;合闸&quot;——<strong>往危险方向默认</strong>。真机 <code>SW1_STATE=0x0000</code> 时就发生过，还和&quot;挂牌：停电&quot;自相矛盾。</li><li>数据流：<code>pd.breakerState</code> ← 0x0101 两位组合；QML 只做兜底，不重新定义状态。</li></ul>
+<p><strong>② 挂牌状态是一个 0~4 的枚举，不是一个布尔</strong></p>
+<pre class="code">
+function listingText() {
+    switch (AppCore.model.control.listingState) {
+    case 0: return &quot;停电&quot;; case 1: return &quot;送电&quot;;
+    case 2: return &quot;已接地&quot;; case 3: return &quot;禁止合闸·有人操作&quot;; case 4: return &quot;状态未知&quot;;
+    }
+}
+</pre>
+<ul><li>功能：把 0x0104 翻成人话，并在&quot;来源不明&quot;时追加红字提醒。</li><li>原因：0x0104 = 3 是<strong>合并态</strong>（点表缺口 Q8）：只说&quot;有人操作&quot;，不说是&quot;禁止合闸&quot;还是&quot;挂牌&quot;。屏侧用掩码 <code>noClose/listed</code> 记录自己下发过哪一路；掩码为空却读到 3，就必须提示&quot;来源不明，解除前到柜前确认&quot;。</li><li>后果：不提示的话，用户会以为&quot;两个都没投入&quot;，实际柜前可能挂着机械牌。</li></ul>
+<p><strong>③ 操作按钮只发&quot;认证请求&quot;，不直接执行</strong></p>
+<pre class="code">
+onClicked: AppCore.requestFaceAuth(
+    (control.noClose === true) ? &quot;禁止合闸 解除&quot; : &quot;禁止合闸 投入&quot;,
+    (control.noClose === true) ? &quot;noClose_off&quot; : &quot;noClose_on&quot;)
+</pre>
+<ul><li>功能：按钮把&quot;操作名 + 动作码&quot;交给全局认证；通过后 <code>main.executeAuth</code> 再执行。</li><li>原因：页面没有执行权，绕不过认证；动作码固定枚举，传错不会执行任何事。</li><li>注意：<code>requestFaceAuth</code> 是 <code>AppCore</code> 的<strong>信号</strong>，QML 里&quot;调用&quot;它等于发射信号，<code>main.qml</code> 的 <code>Connections</code> 接住。</li></ul>
+<p><strong>④ 回读能力提示（诚实显示）</strong></p>
+<pre class="code">
+text: (control.noClose === true)
+      ? &quot;禁止合闸：已下发，但主板无回读位（0x0104 只反映挂牌）——请现场确认柜体实际状态&quot;
+      : &quot;提示：带电检测自检为一次性动作，主板不返回执行结果&quot;
+</pre>
+<ul><li>功能：告诉用户&quot;这条命令没有回读位，别把屏上的状态当现场真相&quot;。</li><li>原因：线圈 13（禁合）与线圈 11（自检）写下去主板只回 ACK，0x0104 不反映禁合。没有回读却显示&quot;已生效&quot;就是撒谎。</li></ul>
+<p><strong>⑤ 遥控分闸是空壳（已知缺口）</strong></p>
+<ul><li>按钮最显眼（红色大按钮），但点表里没有分闸目标地址，走到最后只回红条&quot;点表未定义下发目标&quot;，<strong>一帧不发</strong>。</li><li>处理：补点表或删按钮（Q9，§9.2 #1）。现在保留是因为&quot;功能位&quot;要留，但绝不能带病交付。</li></ul>
+<p><strong>已知问题</strong>：无回读位的两项靠&quot;已下发+现场确认&quot;表达，不能算闭环；遥控分闸无目标。</p>
+<p>---</p>
+<h2 id="62装置状态DeviceStatusqml274行">6.2 装置状态 <code>DeviceStatus.qml</code>（274 行）</h2>
+<p><strong>这一页干什么</strong>：一屏看完装置的&quot;感官&quot;——两路温湿度、继电器输出、7 路开入、9 个外设在线位、5 路辅助手动控制、系统信息。</p>
+<p><strong>为什么需要它</strong>：这是运维的&quot;体检页&quot;。一次图看主回路，这一页看辅助系统（加热、除湿、排风、照明、传感器在线）。</p>
+<h3 id="界面结构-1">界面结构</h3>
+<pre class="code">
+标题行（装置状态 + 当前通道 endpointText + 通信胶囊）
+卡1 温湿度监测（2 路：温度/湿度/越限）
+卡2 继电器输出（6 路 + 2 路扩展，StatusPill 红=闭合）
+卡3 开关量输入（7 路开入，StatusBit）
+卡4 外设在线（9 个 StatusDot）
+卡5 辅助控制（5 路：手动开关 + 自动模式 Switch）
+卡6 系统信息（模块地址/波特率/版本/屏软件版本/时间）
+</pre>
+<h3 id="数据流-1">数据流</h3>
+<table><tr><th>卡</th><th>字段</th><th>来源</th></tr><tr><td>1</td><td><code>temp1/hum1/temp2/hum2</code>、<code>almT1/almH1/almT2/almH2</code>、<code>pWsd1/pWsd2</code></td><td><code>deviceStatus</code>（0x0107~0x010A、0x0102、0x0106）</td></tr><tr><td>2</td><td><code>heat1/heat2/fan/dehumid/light/alarm</code></td><td><code>deviceStatus</code>（线圈 1~6 回读）</td></tr><tr><td>3</td><td><code>inClose/inOpen/inTest/inWork/inEarth/inStore/inSpare</code></td><td><code>deviceStatus</code>（0x0101）</td></tr><tr><td>4</td><td><code>pWireless/pWsd1/pWsd2/pArc/pPd/pSmoke/pTouch/pVoice/pHuman</code></td><td><code>deviceStatus</code>（0x0106）</td></tr><tr><td>5</td><td>同上继电器位 + <code>control.autoHeat1/autoHeat2/autoDehum/autoFan</code></td><td><code>deviceStatus</code> + <code>control</code>（0x0018）</td></tr><tr><td>6</td><td><code>control.moduleAddr/baud/softVer</code> + <code>AppCore.model.softVer</code> + <code>deviceStatus.boardClock</code></td><td><code>control</code>/<code>deviceStatus</code></td></tr></table>
+<p>另外标题右侧的 <code>AppCore.modbus.endpointText()</code> 显示当前通道（<code>rtu:/dev/ttyS1@115200</code> / TCP / Mock）。联调第一眼就看这里：&quot;通信正常&quot;不代表走的是你要验的那条通道。</p>
+<h3 id="关键实现-1">关键实现</h3>
+<p><strong>① 没接传感器不能显示 0</strong></p>
+<pre class="code">
+Label { text: st.pWsd1 ? st.temp1.toFixed(1) + &quot; ℃&quot; : &quot;-- ℃&quot;
+        color: !st.pWsd1 ? &quot;#9aa4ae&quot; : (st.almT1 ? Theme.danger : &quot;#222&quot;) }
+</pre>
+<ul><li>功能：在线位为 0 时一律显示 <code>--</code>，状态标&quot;未接&quot;。</li><li>原因：0x0107~0x010A 全 0（没接传感器）时，直接显示 <code>0.0 ℃ / 0 %RH</code> 并标&quot;正常&quot;，运维会以为柜内真是 0℃——比不显示更误导。</li><li>数据流：<code>pWsd1</code> ← 0x0106 在线位；温度 ← 0x0107（÷10）。</li></ul>
+<p><strong>② 卡 5 用 <code>Repeater</code> + 对象数组，避免五段重复代码</strong></p>
+<pre class="code">
+Repeater {
+    model: [
+        { idx: 0, name: &quot;加热 1&quot;, st: &quot;heat1&quot;, auto: &quot;autoHeat1&quot; },
+        { idx: 1, name: &quot;加热 2&quot;, st: &quot;heat2&quot;, auto: &quot;autoHeat2&quot; },
+        { idx: 2, name: &quot;除湿&quot;,   st: &quot;dehumid&quot;, auto: &quot;autoDehum&quot; },
+        { idx: 3, name: &quot;排风&quot;,   st: &quot;fan&quot;,     auto: &quot;autoFan&quot; },
+        { idx: 4, name: &quot;照明&quot;,   st: &quot;light&quot;,   auto: &quot;&quot; }        // 照明无模式位
+    ]
+    delegate: RowLayout {
+        // 状态灯
+        Rectangle { color: st[modelData.st] === true ? Theme.success : &quot;#c9ced4&quot; }
+        // 自动/手动（照明没有这一列）
+        Switch { visible: modelData.auto !== &quot;&quot;
+                 checked: AppCore.model.control[modelData.auto] === true
+                 onToggled: AppCore.model.setAutoMode(modelData.idx, checked) }
+        // 手动直控
+        Button { text: st[modelData.st] === true ? &quot;停止&quot; : &quot;启动&quot;
+                 onClicked: AppCore.model.setManualOutput(modelData.idx, !(st[modelData.st] === true)) }
+    }
+}
+</pre>
+<ul><li>功能：五行控制用一份 delegate 生成；<code>modelData.st</code> / <code>modelData.auto</code> 是<strong>动态键</strong>，同一个模板读不同字段。</li><li>原因：手写五段会出现&quot;改了一路忘另外四路&quot;。</li><li>代价（已知）：<code>Switch.checked</code> 既绑定模型、用户拨动时又反向写 C++，C++ 再发通知，两边同时改一个值，多次切换后可能&quot;界面与模型不一致&quot;（§9.2 #3）。正确做法是只显示不反向写，或用 <code>Binding</code> 显式控制。</li></ul>
+<p><strong>③ 卡 6 的列宽按最长标签给</strong></p>
+<ul><li>功能：系统信息用固定两列，左列宽 110。</li><li>原因：左列短了，&quot;屏软件版本&quot;这类标签会换行，行高不齐、整卡变高。</li></ul>
+<p><strong>已知问题</strong>：卡 5 绑定冲突；卡 1 的&quot;未接&quot;只覆盖温湿度，其他在线位只变灯不解释。</p>
+<p>---</p>
+<h2 id="63在线测温TempMonitorqml297行">6.3 在线测温 <code>TempMonitor.qml</code>（297 行）</h2>
+<p><strong>这一页干什么</strong>：12 个无线测温点（4 组 × 3 相）逐点显示温度与告警等级；点开看历史、改名、配对地址。</p>
+<p><strong>为什么需要它</strong>：无线测温是开关柜最主要的发热监测手段。12 个点必须能&quot;一眼扫出哪个异常&quot;，而不是排成 12 行文字。</p>
+<h3 id="界面结构-2">界面结构</h3>
+<pre class="code">
+标题行（在线测温 + 汇总：最高/最低/平均/告警数）
+12 点网格（4 行 × 3 列，每卡：点名 + 相 + 温度 + 等级色 + 在线点）
+点卡片 → 历史弹窗（30 天 / 3 个月，按日/按月，可导出）
+长按/按钮 → 改名弹窗
+配对弹窗（地址高低字节）
+</pre>
+<h3 id="数据流-2">数据流</h3>
+<table><tr><th>显示</th><th>来源</th><th>说明</th></tr><tr><td>12 点温度/在线/等级</td><td><code>AppCore.model.tempPoints</code>（<code>pts</code>）</td><td>每点：<code>id/tag/name/phase/t/online/level</code></td></tr><tr><td>汇总统计</td><td>本地函数 <code>stats()</code> 遍历</td><td>不来自后端</td></tr><tr><td>历史</td><td><code>AppCore.history.daily(id, days)</code> / <code>monthly(id, months)</code></td><td>弹窗打开时拉一次</td></tr><tr><td>改名</td><td><code>AppCore.model.setTempName(id, name)</code></td><td>屏侧本地，点表无寄存器</td></tr><tr><td>配对</td><td><code>AppCore.model.pairWirelessPoint(idx, hi, lo)</code></td><td>0x001E~0x0035</td></tr></table>
+<h3 id="关键实现-2">关键实现</h3>
+<p><strong>① 等级判定在 C++，QML 只上色</strong></p>
+<pre class="code">
+function levelColor(lv) { return lv === 2 ? Theme.danger : (lv === 1 ? &quot;#e6a23c&quot; : Theme.success) }
+</pre>
+<ul><li>功能：−1 失联灰、0 正常绿、1 注意橙、2 告警红。</li><li>原因：阈值在主板上（可现场改），QML 再判一次会出现&quot;屏告警、主板不告警&quot;。</li><li>数据流：<code>level</code> ← C++ 按阈值比较后的结果。</li></ul>
+<p><strong>② <code>stats()</code> 被绑定了 6 次</strong></p>
+<pre class="code">
+property var sum: stats()   // 实际是在多个 Label 里直接调 stats()
+</pre>
+<ul><li>功能：算最高/最低/平均/告警数，用于顶部汇总。</li><li>问题：一屏调 6 次，每次遍历 12 点；数据每秒变，等于每秒重算几十遍。规模小无感，但属于&quot;绑定里做计算&quot;的反模式（§9.2 #4）。</li><li>正确做法：先算一次存属性，其他绑定读属性。</li></ul>
+<p><strong>③ 历史弹窗打开才拉数据</strong></p>
+<ul><li>功能：<code>hist.open(id, name)</code> 时按当前点 id 拉 <code>daily(id, 30)</code> 与 <code>monthly(id, 3)</code>，存 <code>dayData/monData</code>；切&quot;30 天/3 个月&quot;只切显示。</li><li>原因：历史是低频需求，常驻轮询没意义；打开时拉一次即可。</li><li>数据流：<code>AppCore.history</code> → <code>QVariantList</code> → 弹窗内 <code>Repeater</code> 画表格 → 导出调 <code>exportTempHistory(id)</code>。</li></ul>
+<p><strong>④ 点卡片只在&quot;在线&quot;时进历史</strong></p>
+<pre class="code">
+MouseArea { onClicked: { if (modelData.online !== false) hist.open(modelData.id, modelData.name) } }
+</pre>
+<ul><li>原因：失联点没有历史可看，点进去只会得到空表，反而让人以为&quot;这块没记录&quot;。</li></ul>
+<p><strong>⑤ 顶部还有一个&quot;导出全部&quot;入口</strong></p>
+<ul><li>遍历 12 点调 <code>exportTempHistory(pts[i].id)</code>，一次生成全部历史报表。</li><li>原因：运维交接/月检要整柜数据，不想逐点导出 12 次。</li></ul>
+<p><strong>④ 失联点不显示 0℃</strong></p>
+<ul><li>功能：<code>online === false</code> 或 <code>level === -1</code> 时温度显示 <code>--</code>，卡片整体变灰。</li><li>原因：无线点掉线时寄存器常保持最后一次值或 0；显示 0 会让运维以为&quot;温度正常&quot;。</li></ul>
+<p><strong>已知问题</strong>：<code>stats()</code> 重复计算；改名/配对弹窗只有输入校验，没有&quot;地址是否重复&quot;的预检。</p>
+<p>---</p>
+<h2 id="64环境监控EnvMonitorqml76行">6.4 环境监控 <code>EnvMonitor.qml</code>（76 行）</h2>
+<p><strong>这一页干什么</strong>：把环境量做成大数字卡——4 路温湿度常显，弧光、烟雾按接口 2 类型追加，同屏最多 5 张。</p>
+<p><strong>为什么这么短</strong>：所有字段都来自真实寄存器（0x0107~0x010A、0x0123、0x0124），没有寄存器的量（水浸、除湿机、过压）已删。页面只做&quot;读列表 → 画卡片&quot;，不需要交互。</p>
+<h3 id="界面与数据">界面与数据</h3>
+<pre class="code">
+Repeater {
+    model: AppCore.subsys.envSensors      // 每项 {name,value,unit,online,alarm,key,opt}
+    delegate: Rectangle {
+        // opt: 0 常显；1 仅接口2=弧光；2 仅接口2=烟感。数字直接与 sensor2Type 比
+        visible: modelData.opt === 0 || modelData.opt === AppCore.model.sensor2Type
+        ...
+    }
+}
+</pre>
+<table><tr><th>字段</th><th>含义</th><th>来源</th></tr><tr><td><code>value/unit</code></td><td>大数字与单位</td><td>0x0107~0x010A、0x0123/0x0124</td></tr><tr><td><code>online</code></td><td>在线</td><td>在线位</td></tr><tr><td><code>alarm</code></td><td>越限</td><td>主板判断</td></tr><tr><td><code>opt</code></td><td>显隐条件：0 常显 / 1 仅弧光 / 2 仅烟感</td><td>C++ 组装时按接口类型给</td></tr></table>
+<p><strong>实现梳理</strong>：</p>
+<ul><li><strong>按 <code>opt</code> 显隐</strong>：接口 2 配成弧光时才显示弧光卡，配成烟感时才显示烟雾卡；否则出现&quot;没有传感器却有读数&quot;的假象。</li><li><strong>大数字格式化</strong>：温度一位小数、湿度整数、弧光两位小数；单位单独一个 Label，字号小，不跟着数字放大。</li><li><strong>未在线</strong>：数字变 <code>--</code>、单位保留、卡片降透明度。</li></ul>
+<p><strong>设计原因</strong>：环境量是&quot;扫一眼&quot;的信息，不需要趋势和交互；做成大数字比表格更适合 7 寸屏 1 米外阅读。</p>
+<p>---</p>
+<h2 id="65视频监控VideoPageqml219行">6.5 视频监控 <code>VideoPage.qml</code>（219 行）</h2>
+<p><strong>这一页干什么</strong>：两路柜内 IPC 上屏；事件触发短录；抓图；改录像时长；看存储占用。</p>
+<p><strong>为什么不做 7×24 录像</strong>：eMMC 只有 16 GB。策略是&quot;事件触发&quot;——有人操作柜内 / 遥控分闸 / 装置复归 / 挂牌·禁合 / 人体感应 → 两路同录一段（默认 2 分钟）；告警 → 触发后 8 秒（不含触发前画面，预录未实现）；保留最近 12 段且总量 ≤6 GB，超了循环覆盖最旧。</p>
+<blockquote>更正（2026-12-09，G-019）：原口径「前 3 s + 后 5 s 共 8 s」与实现不符，现口径=触发后 8 秒（无预录），真预录需常驻环形缓冲、受 IPC 2 路会话上限约束，列入后续。</blockquote>
+<h3 id="界面结构-3">界面结构</h3>
+<pre class="code">
+Page
+└─ Flickable
+   └─ ColumnLayout
+      ├─ PageHeader「视频监控」
+      ├─ AI 人脸检测（调试卡，交付前删）
+      ├─ 通道1 卡片：标题 + 在线灯 + fps + VideoView
+      ├─ 通道2 卡片：同上
+      └─ 控制区：抓图 / 开始录像 / 录像时长 / 存储占用
+</pre>
+<h3 id="数据流-3">数据流</h3>
+<table><tr><th>显示</th><th>来源</th><th>刷新</th></tr><tr><td>通道名/地址/在线/录制中</td><td><code>AppCore.subsys.videoChannels</code>（<code>ch</code>）</td><td><code>videoChanged</code></td></tr><tr><td>画面</td><td><code>VideoView { source: c.rtsp }</code>（<code>DDCJ.Video</code> 模块）</td><td>内部线程推帧</td></tr><tr><td>有没有帧</td><td><code>VideoView.live</code> / <code>status</code> / <code>fps</code> / <code>testPattern</code></td><td>控件自身属性</td></tr><tr><td>存储占用</td><td><code>AppCore.subsys.storageInfo</code></td><td><code>fileChanged</code></td></tr><tr><td>AI 调试指标</td><td><code>AppCore.inference</code></td><td>自身通知</td></tr></table>
+<h3 id="关键实现-3">关键实现</h3>
+<p><strong>① 在线灯看&quot;有没有帧&quot;，不看&quot;配没配地址&quot;</strong></p>
+<pre class="code">
+color: vv.live ? Theme.success : &quot;#b9c0c7&quot;
+text: vv.live ? (vv.fps.toFixed(0) + &quot; fps&quot;) : &quot;无信号&quot;
+</pre>
+<ul><li>功能：只有真的出帧才亮绿。</li><li>原因：RTSP 地址配了但网络不通/IP 错/摄像头断电时，&quot;在线&quot;会骗人。开发板上 IPC 未接时控件出彩条，所以另有 <code>testPattern</code> 角标写&quot;测试画面（无 IPC）&quot;，不冒充监控。</li></ul>
+<p><strong>② 视频控件按可见性启停</strong></p>
+<pre class="code">
+VideoView {
+    id: vv
+    source: modelData.rtsp
+    onVisibleChanged: visible ? start() : stop()
+}
+</pre>
+<ul><li>功能：控件可见才启管线，切走就停。</li><li>原因：两路 1080p 硬解常驻会挤占 NPU/内存；页面切走还拉流没有意义。</li><li>注意：<code>VideoView</code> 没有 <code>active</code> 属性，用的是 <code>start()/stop()</code>；写成 <code>active:</code> 不生效。</li></ul>
+<p><strong>③ 无帧遮罩</strong></p>
+<ul><li>功能：<code>!vv.live</code> 时在画面上盖一层半透明黑 + 文案（&quot;无信号，检查网线/IP/供电&quot;）。</li><li>原因：纯黑画面分不清&quot;没信号&quot;和&quot;画面本来就是黑&quot;。</li></ul>
+<p><strong>④ 抓图与录像</strong></p>
+<pre class="code">
+Button { text: &quot;抓图&quot;; onClicked: AppCore.subsys.saveSnapshot(c.id) }
+Button { text: c.rec ? &quot;停止录像&quot; : &quot;开始录像&quot;
+         onClicked: c.rec ? AppCore.subsys.stopEventRecord(c.id)
+                          : AppCore.subsys.startEventRecord(c.id, &quot;手动&quot;) }
+</pre>
+<ul><li>数据流：C++ 落盘 → <code>fileChanged</code> → 文件管理页出现新文件 → 再从那里导 U 盘。</li><li>为什么录像入口在页面上：现场需要&quot;临时多录一段&quot;的能力；但常规录像仍由事件触发，不靠人记得按。</li></ul>
+<p><strong>⑤ AI 调试卡（交付前删）</strong></p>
+<ul><li>功能：显示取帧来源、<code>lastInfo</code>、戴/未戴安全帽数、1:N 比对结果，以及&quot;立即检测&quot;按钮。</li><li>原因：联调时要一眼看出&quot;模型在吃哪一路画面、有没有真推理&quot;。</li><li>交付处理：<strong>只删这张 UI 卡，不删 <code>InferenceManager</code></strong>（授权流程要用）。未装模型时明确写&quot;未启用真推理&quot;，不给假分数。</li></ul>
+<p><strong>已知问题</strong>：调试卡待删；录像时长/存储阈值的文案与 C++ 常量需保持同步（改一处要改两处）。</p>
+<p>---</p>
+<h1 id="第七部分二级页面功能菜单里的9页">第七部分 二级页面（功能菜单里的 9 页）</h1>
+<h2 id="71局放监测PartialDischargeqml108行">7.1 局放监测 <code>PartialDischarge.qml</code>（108 行）</h2>
+<p><strong>功能</strong>：三合一局放传感器的三个通道（AA 超声波 / TEV 地电波 / UHF 特高频），逐通道显示次数、幅值、均值、告警；下方 PRPD 图谱。</p>
+<p><strong>数据流</strong>：<code>AppCore.subsys.pdChannels</code>（每项 <code>id/tag/name/count/amp/mean/unit/alarm/level</code>）→ <code>Repeater</code> 三张卡。</p>
+<p><strong>关键实现</strong>：</p>
+<ul><li><strong>单位不能统一</strong>：三个通道物理量不同（dBμV / dBmV / dBm），单位跟着通道走，不能套一个。</li><li><strong>PRPD 现在是指示数据</strong>：<code>Math.random()</code> 画点，不是真实采样。真机由采集模块 <code>setPd(...)</code> 写入后，应按&quot;相位-幅值&quot;画（§9.2 #5）。</li><li>700 ms 定时器重绘，让图谱&quot;活&quot;；<code>running: page.visible</code>。</li></ul>
+<p><strong>为什么这样</strong>：局放要看&quot;有没有放电、多大量&quot;，趋势图谱比数字直观；但真实 PRPD 需要原始相位数据，点表还没给，所以现阶段只能示意并明确标注。</p>
+<p>---</p>
+<h2 id="72机械特性MechCharqml167行">7.2 机械特性 <code>MechChar.qml</code>（167 行）</h2>
+<p><strong>功能</strong>：监测断路器每次分合闸的电流、时长、速度，累计次数，画趋势，判断寿命。</p>
+<p><strong>数据流</strong>：<code>AppCore.subsys.mechRecords</code>（<code>time/op/current/duration/speed</code>）→ 最新一条大卡 + 最近 5 条列表 + 趋势 Canvas。</p>
+<p><strong>关键实现</strong>：</p>
+<ul><li>首次记录在 <code>mech[0]</code>，列表用 <code>Repeater</code> 取前 5。</li><li>趋势图 <code>Canvas</code> 的 <code>onPaint</code> 读 <code>mech</code>；<code>Component.onCompleted: requestPaint()</code> 只画一次。</li><li><strong>缺陷</strong>：新记录进来后 <code>Canvas</code> 不会自动重绘，页面也没定时器 → 图停留在旧数据，要等页面重建（§9.2 #5）。修复：<code>onMechChanged: canvas.requestPaint()</code>。</li></ul>
+<p><strong>为什么这样</strong>：机械特性是&quot;事后分析&quot;，不需要秒级刷新；但趋势图不更新会让运维误判&quot;最近没操作&quot;。</p>
+<p>---</p>
+<h2 id="73红外测温Infraredqml107行">7.3 红外测温 <code>Infrared.qml</code>（107 行）</h2>
+<p><strong>功能</strong>：把红外模块给的二维温度矩阵画成伪彩热图，给出最高温、平均温、色标。</p>
+<p><strong>数据流</strong>：<code>AppCore.subsys.infrared</code>（二维数组，行×列温度）→ <code>Canvas</code> 逐格填色；1000 ms 重绘。</p>
+<p><strong>关键实现</strong>：</p>
+<ul><li>每格按温度映射颜色（低=蓝、中=黄、高=红），画之前先求 <code>min/max</code> 定标。</li><li>空矩阵/全 0 时显示&quot;无红外数据&quot;，不画一片蓝（会像&quot;全冷&quot;）。</li><li>1000 ms 刷新：温度变化慢，更快没意义。</li></ul>
+<p><strong>已知问题</strong>：菜单里没有入口（<code>urlMap</code> 有、<code>buildMenu</code> 没有），界面点不到（§9.2 #6）。原因是点表没有红外寄存器，页面只是预留。</p>
+<p>---</p>
+<h2 id="74弧光保护ArcProtectqml108行">7.4 弧光保护 <code>ArcProtect.qml</code>（108 行）</h2>
+<p><strong>功能</strong>：显示弧光强度（mW/cm²）、告警值、保护状态；仅当接口 2 = 弧光（1）时出现在菜单。</p>
+<p><strong>数据流</strong>：<code>AppCore.subsys.arcData</code></p>
+<ul><li><code>[0]</code>：<code>label/value/unit/alarm</code>（当前强度）</li><li><code>[1]</code>：<code>value</code>（告警阈值，原始 1~1023）</li><li><code>[2]</code>：<code>value</code>（状态码）</li></ul>
+<p><strong>关键实现</strong>：</p>
+<ul><li>强度用横向柱条 + 大数字，柱条长度按&quot;当前/阈值&quot;比例，超过 100% 截断并变红。</li><li>阈值单独一行，写&quot;告警值：xxx&quot;；不把阈值画进柱条刻度里，避免误读。</li><li>状态码翻成&quot;正常 / 告警 / 传感器故障&quot;。</li></ul>
+<p><strong>为什么独立一页</strong>：弧光是&quot;保护类&quot;信息，和局放（监测类）不是一回事；接口 2 不配弧光时整页无数据，所以从菜单隐藏。</p>
+<p>---</p>
+<h2 id="75事件记录EventLogqml546行">7.5 事件记录 <code>EventLog.qml</code>（546 行）</h2>
+<p><strong>功能</strong>：三层记录合一——屏侧事件列表、主板两个记录区（告警 0x0200 / 操作 0x0D00）、审计与操作轨迹。</p>
+<p><strong>为什么这么大</strong>：现场排障要回答三类问题：&quot;刚才发生了什么&quot;（事件）、&quot;主板记了什么&quot;（记录区）、&quot;这次操作卡在哪一步&quot;（轨迹）。三者时间轴要对得上，所以放在同一页。</p>
+<h3 id="三层结构与数据源">三层结构与数据源</h3>
+<table><tr><th>层</th><th>内容</th><th>数据源</th><th>刷新</th></tr><tr><td>1 屏侧事件</td><td>时间/类型/描述/等级，可筛选</td><td><code>AppCore.subsys.events</code></td><td><code>eventsChanged</code></td></tr><tr><td>2 主板记录区</td><td>原始字 + 已解字段（布局未配时只显示原始）</td><td><code>recordBlockInfo(0/1)</code></td><td>12 s 定时</td></tr><tr><td>3 审计/轨迹</td><td>审计统计 + 最近操作轨迹（可展开看每段耗时）</td><td><code>auditStats()</code> / <code>opTraces(6)</code></td><td>8 s / 2.5 s</td></tr></table>
+<h3 id="关键实现-4">关键实现</h3>
+<p><strong>① 主板记录区&quot;没布局就只显示原始字&quot;</strong></p>
+<pre class="code">
+var r = AppCore.subsys.recordBlockInfo(which)
+if (r.ok &amp;&amp; r.hasFields) { ...按字段渲染... }
+else { ...显示 r.records[i].raw 与&quot;布局未配置&quot;... }
+</pre>
+<ul><li>原因：0x0200/0x0D00 的字段排布点表没给（缺口 Q7）。猜字段等于造假；只显示原始字，运维至少能对照点表手工读。</li></ul>
+<p><strong>② 出厂示例条目必须标&quot;示例&quot;</strong></p>
+<ul><li>数据里 <code>sim: true</code> 的行在时间/描述后加&quot;示例&quot;角标。</li><li>原因：板载区还没解包时列表里有演示数据，不标会被当成真实告警。</li></ul>
+<p><strong>③ 操作轨迹展示&quot;卡在哪一步&quot;</strong></p>
+<pre class="code">
+轨迹 #A17  禁止合闸 投入   face   10:03:22  总 1.42 s  ✔
+  10:03:22.110 认证   人脸通过 0.98
+  10:03:22.480 下发   线圈13 ← 1
+  10:03:22.900 回执   ACK
+  10:03:23.530 回读   无回读位，按已下发处理
+</pre>
+<ul><li>数据源：<code>opTraces(6)</code>，每项 <code>id/action/auth/start/durMs/ok/open/stages[]</code>。</li><li>原因：现场问&quot;我 10:03 按的挂牌到底怎么了&quot;，看阶段耗时能直接分辨&quot;没认证过 / 发不出去 / 发了没回 / 回了没生效&quot;。</li></ul>
+<p><strong>④ 清记录要二次确认，清理是&quot;一条命令、两处生效&quot;</strong></p>
+<pre class="code">
+// 确认后（QML 只发一条命令）：
+if (clearDlg.isEvent) AppCore.model.clearEventLog();
+else                  AppCore.model.clearOperationLog();
+</pre>
+<ul><li>功能：清主板记录区（线圈 8 / 9）。</li><li>后续链路：C++ 下发成功后 <code>emit logsCleared(type)</code> → 屏侧把自己攒的那份列表也清掉。</li><li>原因：线圈 8/9 是瞬时命令，主板清了、屏侧列表不会自动清；不补这一步，用户点完&quot;清除&quot;看不到任何变化（10-28 反馈过）。<strong>这一步在 C++ 侧完成，QML 只调一次。</strong></li></ul>
+<p><strong>已知问题</strong>：示例条目待真布局替换；三条定时器在页面不可见时必须停（已按 <code>page.visible</code>）；导出筛选的边界（起止日期）需与后端一致。</p>
+<p>---</p>
+<h2 id="76功能设置ParamSettingsqml315行">7.6 功能设置 <code>ParamSettings.qml</code>（315 行）</h2>
+<p><strong>功能</strong>：改主板参数——通讯与显示、越限阈值、局放阈值、加热温控、系统与外设、对时、语音。全部写 0x0000~0x003B。</p>
+<p><strong>数据流</strong>：</p>
+<table><tr><th>方向</th><th>接口</th><th>说明</th></tr><tr><td>读</td><td><code>AppCore.subsys.settings</code>（22 键）</td><td><code>settingsChanged</code> 后回填输入框</td></tr><tr><td>写</td><td><code>setSetting(k, v)</code> 改本地暂存</td><td>不立即下发</td></tr><tr><td>下发</td><td><code>applySettings()</code></td><td>逐项 0x06，0x10 批量禁用</td></tr><tr><td>回执</td><td><code>settingApplied(k,v)</code> / <code>controlFeedback</code></td><td>成功逐项提示，失败红条</td></tr></table>
+<h3 id="关键实现-5">关键实现</h3>
+<p><strong>① 密码门禁是页面级 <code>unlocked</code></strong></p>
+<pre class="code">
+property bool unlocked: false
+Button { text: &quot;解锁&quot;; onClicked: unlockDlg.open() }
+// 大部分输入与&quot;应用&quot;按钮：
+enabled: unlocked
+</pre>
+<ul><li>功能：未解锁时只能看、不能改。</li><li>原因：参数影响保护逻辑（阈值、波特率），不能让路过的人随手改。</li><li>漏洞（已知）：<strong>时间设置与语音控制没有绑 <code>unlocked</code></strong>，未解锁也能写主板（§9.2 #2）。语音是有意的（现场要能静音），时间不是。</li></ul>
+<p><strong>② 输入校验在 QML，范围在 C++</strong></p>
+<ul><li><code>IntValidator</code> / <code>DoubleValidator</code> 限位置和范围；越界在输入时就被拒。</li><li>但最终合法性仍由 C++ 判（比如波特率只允许枚举值）；QML 校验只是&quot;少发无效帧&quot;。</li></ul>
+<p><strong>③ 批量下发要凑成一条审计</strong></p>
+<ul><li><code>applySettings</code> 把改过的项整理成数组交给 C++，逐项 0x06 下发；C++ 用 <code>BatchAgg</code> 汇总成<strong>一条</strong>审计，而不是&quot;按一次按钮记十几条&quot;。</li><li>原因：追溯时&quot;按了一次却显示十几条&quot;会被误读成操作了十几次。</li></ul>
+<p><strong>已知问题</strong>：时间/语音未纳入门禁；0x003B 禁写、0x0F/0x10 不启用需与点表同步。</p>
+<p>---</p>
+<h2 id="77人脸库FaceLibraryqml158行">7.7 人脸库 <code>FaceLibrary.qml</code>（158 行）</h2>
+<p><strong>功能</strong>：展示已登记人员，支持录入（抓当前画面最大一张脸）与删除。</p>
+<p><strong>数据流</strong>：</p>
+<table><tr><th>操作</th><th>接口</th><th>结果</th></tr><tr><td>读库</td><td><code>AppCore.subsys.faceLib</code></td><td><code>id/name/role/faces/time</code></td></tr><tr><td>录入</td><td><code>enrollFaceAsync(name, role)</code></td><td><code>faceEnrollDone</code> → 成功刷新列表</td></tr><tr><td>删除</td><td><code>removeFace(id)</code></td><td><code>faceChanged</code> 刷新</td></tr><tr><td>库状态</td><td><code>faceInfo()</code></td><td>可用性、人数、阈值</td></tr></table>
+<p><strong>关键实现</strong>：</p>
+<ul><li><strong>录入是异步</strong>：点&quot;录入&quot;后置忙态，结果由信号回来；失败按 <code>reason</code> 给具体建议（<code>no_frame</code> 查网线、<code>no_face</code> 别背光、<code>no_model</code> 模型未就绪）。</li><li><strong>空库要有解释</strong>：不是空白列表，而是&quot;为什么空 + 怎么录 + 需要什么条件（正脸、光照、别戴帽）&quot;。</li><li><strong>删除二次确认</strong>：删人不可恢复，确认框写清姓名与照片数。</li></ul>
+<p><strong>为什么不做&quot;现场拍照上传&quot;</strong>：屏只有 7 寸、没有文件选择器；录入统一&quot;抓当前画面最大脸&quot;，减少操作路径。</p>
+<p>---</p>
+<h2 id="78文件管理FileManagerqml405行">7.8 文件管理 <code>FileManager.qml</code>（405 行）</h2>
+<p><strong>功能</strong>：浏览录像/图片/报表/配置，逐帧预览录像，导出到 U 盘，删除本机文件。</p>
+<p><strong>为什么需要它</strong>：板上所有产物（录像、抓图、报表、审计 CSV）最终都要靠 U 盘带走；现场没有 SSH。</p>
+<h3 id="结构">结构</h3>
+<pre class="code">
+顶部：分类 Tab（全部 / 录像 / 图片 / 报表 / 配置）+ 刷新按钮 + 存储行
+列表：文件名 / 大小 / 时间 / 类型 / 操作（预览、导出、删除）
+预览弹窗：逐帧图（requestPreview 异步抽帧）+ 帧计数 + 步长
+</pre>
+<h3 id="数据流-4">数据流</h3>
+<table><tr><th>动作</th><th>接口</th><th>后续</th></tr><tr><td>读列表</td><td><code>AppCore.subsys.fileList</code></td><td><code>fileChanged</code></td></tr><tr><td>手动刷新</td><td><code>refreshFiles()</code></td><td>重读目录</td></tr><tr><td>预览</td><td><code>requestPreview(name)</code></td><td><code>previewReady(name,data)</code> → 校验 name 再显示</td></tr><tr><td>导出</td><td><code>exportFile(name)</code></td><td><code>userNotify</code> → toast</td></tr><tr><td>删除</td><td><code>deleteFile(name)</code></td><td>二次确认 → <code>fileChanged</code></td></tr></table>
+<h3 id="关键实现-6">关键实现</h3>
+<p><strong>① 预览必须异步且校验 <code>name</code></strong></p>
+<pre class="code">
+Connections {
+    target: AppCore.subsys
+    function onPreviewReady(name, data) {
+        if (name !== fileDlg.fileName) return;   // 用户已换了一段录像，旧结果丢弃
+        ...
+    }
+}
+</pre>
+<ul><li>原因：抽帧起 gst 子进程，最长 20 秒；同步调用会按住 UI 和 Modbus 轮询。异步回来时用户可能已经换了文件，不校验就会&quot;旧帧盖新片&quot;。</li></ul>
+<p><strong>② 导出是唯一写 U 盘的地方</strong></p>
+<ul><li>全界面只有这里调 <code>exportFile</code>；导出成功提示&quot;已导出，md5 一致&quot;（后端校验）。</li><li>原因：把&quot;写外部介质&quot;收敛到一处，便于排查 U 盘未插/写保护/空间不足。</li></ul>
+<p><strong>③ 分类过滤在 QML</strong></p>
+<ul><li><code>fileList</code> 每项带 <code>type</code>，顶部 Tab 用 <code>tabIdx</code> 过滤出当前类。</li><li>原因：后端只维护一份真实文件列表，分类是视图层的事。</li><li>一个坑：过滤计数 <code>visCount</code> 不能直接绑 <code>typeTab.currentIndex</code>。页面构建时 TabBar 的 <code>currentIndex</code> 还没就绪，绑定会抛 <code>ReferenceError</code> 并被<strong>永久打死</strong>（之后切 Tab 不再刷新）。做法是用 Page 自己的 <code>property int tabIdx: 0</code> 中转，TabBar 的 <code>onCurrentIndexChanged</code> 再写 <code>tabIdx</code>。</li></ul>
+<p><strong>④ 删除按钮必须给死宽</strong></p>
+<ul><li>一行三个按钮（预览/导出/删除）时，只写 <code>fillWidth</code> 会把最后一个挤出屏幕（实测删除键被裁）。改为 <code>Layout.preferredWidth: 74</code>。</li></ul>
+<p><strong>已知问题</strong>：删除不可撤销（只做二次确认，不做回收站）；预览帧率固定步长，长录像首帧可能不是操作瞬间。</p>
+<p>---</p>
+<h2 id="79运行自检SystemCheckqml212行">7.9 运行自检 <code>SystemCheck.qml</code>（212 行）</h2>
+<p><strong>功能</strong>：把&quot;这台屏现在能不能用&quot;拆成五块（通信/时间/存储/可写性/服务），逐条给等级、值、一句话；再列&quot;已知能力边界&quot;。</p>
+<p><strong>为什么需要它</strong>：现场没有 SSH，出问题只能靠屏自述。自检页是唯一的&quot;体检报告&quot;。</p>
+<h3 id="数据流-5">数据流</h3>
+<pre class="code">
+property var check: ({ items: [], limits: [], level: 0, levelText: &quot;检测中&quot;, stamp: &quot;--:--:--&quot; })
+function refresh(manual) { check = AppCore.selfCheck(manual === true) }
+Component.onCompleted: refresh(true)                 // 进页先跑一次完整检测（落日志）
+Timer { interval: 3000; repeat: true; running: page.visible
+        onTriggered: page.refresh(false) }            // 之后静默刷新，不刷日志
+Button { text: &quot;重新检测&quot;; onClicked: page.refresh(true) }
+</pre>
+<p><code>selfCheck(manual)</code> 返回：<code>items[]</code>（<code>group/name/value/level/note</code>）、<code>limits[]</code>、<code>level/levelText/stamp</code>。<code>manual=true</code>（点&quot;重新检测&quot;）会多落一条日志。</p>
+<h3 id="关键实现-7">关键实现</h3>
+<p><strong>① 自检结果是快照，不是属性</strong></p>
+<ul><li>每 3 秒重跑一次，覆盖 <code>check</code>；没有&quot;变更信号&quot;可用。</li><li>原因：自检要探测文件系统、服务状态、写权限，做成实时属性代价太大。</li></ul>
+<p><strong>② 等级用颜色 + 一句话，不只给红绿</strong></p>
+<ul><li>每条都有 <code>note</code>：&quot;通信正常但用的是 Mock&quot;、&quot;存储剩余 1.2 GB，低于 2 GB 建议清理&quot;。</li><li>原因：只给红灯，现场不知道下一步做什么。</li></ul>
+<p><strong>③ &quot;已知能力边界&quot;单列</strong></p>
+<ul><li>写清&quot;没有红外寄存器 / 主板记录区布局未配置 / 遥控分闸无目标&quot;等。</li><li>原因：这些不是故障，是还没接；混在告警里会让运维反复报修。</li></ul>
+<p><strong>④ 审计与存储的联动</strong></p>
+<ul><li>自检会读 <code>auditStats()</code> 的条数/体积，提示&quot;审计库接近上限&quot;。</li><li>原因：审计库涨满会拖慢写入，提前提示比事后失败好。</li></ul>
+<p><strong>已知问题</strong>：3 秒重跑会重复探测文件系统，规模大时应加缓存；能力边界文案要与点表缺口同步（Q7/Q9 变化后要改）。</p>
+<p>---</p>
+<h1 id="第八部分跨页机制所有页面共用的规则">第八部分 跨页机制（所有页面共用的规则）</h1>
+<h2 id="81状态怎么到界面">8.1 状态怎么到界面</h2>
+<table><tr><th>类型</th><th>写法</th><th>谁通知</th><th>页面要做什么</th></tr><tr><td>map</td><td><code>property var st: AppCore.model.deviceStatus</code></td><td><code>deviceStatusChanged</code></td><td>什么都不做，绑定自动重算</td></tr><tr><td>list</td><td><code>property var pts: AppCore.model.tempPoints</code></td><td><code>tempPointsChanged</code></td><td><code>Repeater</code> 自动重建</td></tr><tr><td>快照</td><td><code>property var check: AppCore.selfCheck(false)</code></td><td>无</td><td>自己定时重取</td></tr><tr><td>异步结果</td><td><code>Connections { function onXxxDone(r) }</code></td><td>信号</td><td>校验后再落地</td></tr></table>
+<h2 id="82写操作怎么闭环">8.2 写操作怎么闭环</h2>
+<pre class="code">
+页面点击 → slot（组帧 0x05/0x06）→ 等 ACK → 能回读的回读
+  → controlFeedback(text, ok) → main.toast
+  → 审计（终态一条）+ 轨迹（每段耗时）
+</pre>
+<p>三种结局的文案必须区分：<strong>&quot;已生效（已回读确认）&quot; / &quot;已下发，无回读位，请现场确认&quot; / &quot;主板未应答&quot;</strong>。把第三种写成&quot;成功&quot;就是造假。</p>
+<h2 id="83定时器总表">8.3 定时器总表</h2>
+<blockquote><strong>旧基线（重构前，仅供参考）</strong>：下表按重构前基线整理；当前为 <strong>18 页</strong>，故&quot;预建页面&quot;一条的条件应为 <code>preloadIdx &lt; 18</code>（旧表写 14）。</blockquote>
+<table><tr><th>文件</th><th>间隔</th><th>用途</th><th>必须绑可见</th></tr><tr><td>main</td><td>1000</td><td>时钟</td><td>常驻</td></tr><tr><td>main</td><td>1000</td><td>熄屏计时</td><td>常驻</td></tr><tr><td>main</td><td>400</td><td>预建页面</td><td>条件 <code>preloadIdx &lt; 18</code></td></tr><tr><td>main</td><td>2800</td><td>toast 隐藏</td><td>事件驱动</td></tr><tr><td>FaceAuthDialog</td><td>600 / 800 / 500</td><td>扫描 / 停留 / 预览</td><td>弹层可见</td></tr><tr><td>EventLog</td><td>8000 / 2500 / 12000</td><td>审计 / 轨迹 / 板载区</td><td><code>page.visible</code></td></tr><tr><td>SystemCheck</td><td>3000</td><td>重跑自检</td><td><code>page.visible</code></td></tr><tr><td>PartialDischarge</td><td>700</td><td>PRPD 重绘</td><td><code>page.visible</code></td></tr><tr><td>Infrared</td><td>1000</td><td>热图重绘</td><td><code>page.visible</code></td></tr></table>
+<p>手动刷新：FileManager（按钮）、TempMonitor 历史（打开弹窗时）。</p>
+<h2 id="84导航与界面切换">8.4 导航与界面切换</h2>
+<ul><li>所有切换走 <code>goTo</code>；页面内跳转调 <code>AppCore.requestOpenSection(section)</code>（信号），由 <code>main</code> 统一执行。</li><li>切换只改 <code>Loader.visible</code>，不销毁页面 → 滚动位置、选中项、输入内容都保留。</li><li>二级页不在 <code>tabs</code> 里，底栏 <code>activeIndex = -1</code>，不高亮任何 Tab。</li></ul>
+<h2 id="85认证链再述关键点">8.5 认证链（再述关键点）</h2>
+<ul><li>页面发 <code>requestFaceAuth(名, 码)</code>；弹层只证明身份；<code>main</code> 收到 <code>accepted</code> 才 <code>executeAuth(码, 方式)</code>。</li><li>动作码固定六个；页面传错不会执行。</li><li>认证方式进审计，事后可分&quot;刷脸/密码&quot;。</li></ul>
+<h2 id="86异步三处与结果过期">8.6 异步三处与&quot;结果过期&quot;</h2>
+<table><tr><th>异步</th><th>发起</th><th>结果</th><th>过期判断</th></tr><tr><td>人脸识别</td><td>600 ms 一次</td><td><code>faceRecognizeDone</code></td><td>已通过/弹层已关</td></tr><tr><td>人脸录入</td><td>点按钮</td><td><code>faceEnrollDone</code></td><td>忙态/弹层已关</td></tr><tr><td>录像抽帧</td><td>打开预览</td><td><code>previewReady(name,data)</code></td><td><code>name</code> 不是当前文件</td></tr></table>
+<p>套路：<strong>发起置忙 → 信号回来 → 先校验是不是我要的那次 → 再落地</strong>。</p>
+<h2 id="87不造假的八处">8.7 &quot;不造假&quot;的八处</h2>
+<table><tr><th>场景</th><th>做法</th></tr><tr><td>温湿度未接</td><td><code>-- ℃</code>，状态&quot;未接&quot;</td></tr><tr><td>IPC 未接但出彩条</td><td>角标&quot;测试画面（无 IPC）&quot;</td></tr><tr><td>示例事件</td><td>标&quot;示例&quot;</td></tr><tr><td>无回读位</td><td>&quot;已下发…请现场确认&quot;</td></tr><tr><td>AI 未装模型</td><td>&quot;未启用真推理&quot;，不给分数</td></tr><tr><td>人脸库为空</td><td>解释原因 + 怎么录</td></tr><tr><td>板载记录（告警区）未解包</td><td>只显示原始字；<strong>操作区</strong>自 2026-12-11 已解包（<code>dt6</code> 年两位 + 操作类型高低字节 → &quot;照明熄灭&quot;）</td></tr><tr><td>能力缺口</td><td>单列&quot;已知能力边界&quot;</td></tr></table>
+<h2 id="88性能注意五点">8.8 性能注意五点</h2>
+<ul><li class='ol'>整块 map 每秒替换 → 全页重算；点数上千要改逐字段通知。</li><li class='ol'>绑定里别做重计算（<code>TempMonitor.stats()</code> 一屏 6 次）。</li><li class='ol'><code>Canvas</code> 不自动重绘（<code>MechChar</code> 趋势图）。</li><li class='ol'><code>TextMetrics</code> 防 <code>Binding loop</code>（toast 宽度）。</li><li class='ol'>常驻页面的定时器必须 <code>running: page.visible</code>。</li></ul>
+<p>---</p>
+<h1 id="第九部分改动指南与遗留问题">第九部分 改动指南与遗留问题</h1>
+<h2 id="91常见改动落点">9.1 常见改动落点</h2>
+<table><tr><th>想改什么</th><th>改哪里</th><th>同步</th></tr><tr><td>主题色/字号</td><td>C++ 注入的 <code>Theme</code></td><td>页面局部色逐页搜</td></tr><tr><td>页头样式</td><td><code>components/PageHeader.qml</code></td><td>逐页替换手写标题</td></tr><tr><td>加页面</td><td>新建 <code>pages/X.qml</code> → <code>pageUrls</code> → <code>urlMap</code> → <code>buildMenu</code></td><td>索引文档</td></tr><tr><td>加一级 Tab</td><td><code>main.tabs</code> + <code>BottomNav</code> 内联数组 + <code>urlMap</code></td><td>三处同名同序</td></tr><tr><td>加字段</td><td>C++ map 组装 + <code>emit xxxChanged</code></td><td>附录 C</td></tr><tr><td>加写操作</td><td><code>SwitchBoardModel</code>/<code>SubsystemModel</code> 的 slot</td><td>高风险走 <code>executeAuth</code></td></tr><tr><td>加定时刷新</td><td>页面内 <code>Timer { running: page.visible }</code></td><td>不要放 main</td></tr><tr><td>查通信通道</td><td>装置状态页标题右侧 <code>endpointText()</code></td><td>联调第一眼</td></tr></table>
+<h2 id="92遗留问题10条">9.2 遗留问题（10 条）</h2>
+<table><tr><th>#</th><th>问题</th><th>位置</th><th>影响</th><th>建议</th></tr><tr><td>1</td><td>遥控分闸空壳：无下发目标，一帧不发，按钮最显眼</td><td><code>PrimaryDiagram</code> / <code>remoteTrip</code></td><td>交付可见的功能缺失</td><td>补点表或删按钮（Q9）</td></tr><tr><td>2</td><td>时间/语音未纳入密码门禁</td><td><code>ParamSettings</code></td><td>未解锁也能写主板</td><td>统一 <code>enabled: unlocked</code> 或说明豁免</td></tr><tr><td>3</td><td>卡 5 <code>Switch.checked</code> 既绑定又反向写</td><td><code>DeviceStatus</code></td><td>多次切换后显示不一致</td><td>只显示或用 <code>Binding</code></td></tr><tr><td>4</td><td><code>stats()</code> 在绑定里调 6 次</td><td><code>TempMonitor</code></td><td>每秒几十次遍历</td><td>算一次存属性</td></tr><tr><td>5</td><td>局放 PRPD 用随机示意；机械趋势不重绘</td><td><code>PartialDischarge</code> / <code>MechChar</code></td><td>图不是真实/不更新</td><td>接真实采样 + <code>requestPaint()</code></td></tr><tr><td>6</td><td>红外页不在菜单</td><td><code>main</code> / <code>Infrared</code></td><td>界面不可达</td><td>加菜单或删页</td></tr><tr><td>7</td><td><code>PageHeader</code> 只有 6 页用</td><td>多页</td><td>改标题要动多处</td><td>逐页替换</td></tr><tr><td>8</td><td><code>BottomNav</code> 与 <code>tabs</code> 两份栏目名</td><td><code>BottomNav</code></td><td>改一处忘另一处会错位</td><td>由 main 传 model</td></tr><tr><td>9</td><td>视频页 AI 调试卡</td><td><code>VideoPage</code></td><td>交付界面带调试信息</td><td>删 UI，保留 C++</td></tr><tr><td>10</td><td>事件列表示例条目</td><td><code>EventLog</code></td><td>可能被误认真实</td><td>已标&quot;示例&quot;，待 Q7 替换</td></tr></table>
+<p>---</p>
+<h1 id="附录A常用写法一页速查">附录 A 常用写法（一页速查）</h1>
+<table><tr><th>写法</th><th>含义</th><th>本项目例子</th></tr><tr><td><code>property var x: 表达式</code></td><td>声明属性并绑定</td><td><code>st</code>、<code>pts</code>、<code>check</code></td></tr><tr><td><code>:</code> vs <code>=</code></td><td><code>:</code> 绑定（自动重算）；<code>=</code> 赋值（断开绑定）</td><td><code>text: st.comm ? ...</code></td></tr><tr><td><code>id: foo</code></td><td>文件内引用名</td><td><code>page</code>、<code>sv</code>、<code>dlg</code></td></tr><tr><td><code>signal x(int i)</code></td><td>声明信号</td><td><code>BottomNav.nav</code></td></tr><tr><td><code>onXxx: function(...)</code></td><td>接信号</td><td><code>onNav</code>、<code>onClicked</code></td></tr><tr><td><code>Connections { target: ... }</code></td><td>跨对象接信号</td><td><code>AppCore.model</code> 的三组</td></tr><tr><td><code>a ? b : c</code></td><td>三元</td><td>状态上色</td></tr><tr><td><code>a === b</code> / <code>a !== b</code></td><td>严格比较</td><td><code>comm === false</code></td></tr><tr><td><code>a &amp;&amp; b</code> / <code>a || b</code></td><td>短路与/或</td><td>兜底默认值</td></tr><tr><td><code>x.toFixed(n)</code></td><td>保留小数</td><td>温度一位小数</td></tr></table>
+<p>---</p>
+<h1 id="附录BCQML接口全表">附录 B C++ ↔ QML 接口全表</h1>
+<blockquote><strong>一个关键机制</strong>：QML 里写 <code>AppCore.requestFaceAuth(a, b)</code>，不是&quot;调用一个函数&quot;，而是<strong>发射 <code>AppCore</code> 的 <code>requestFaceAuth</code> 信号</strong>。信号在 QML 里可以像函数一样调用（参数就是信号参数），<code>main.qml</code> 的 <code>Connections</code> 接住它。<code>requestOpenSection</code>、<code>activity</code> 同理。</blockquote>
+<p>&gt;</p>
+<blockquote>相反，<code>public slots</code> 和 <code>Q_INVOKABLE</code> 才是&quot;真调用&quot;，有返回值。</blockquote>
+<h2 id="B1AppCore">B.1 <code>AppCore</code></h2>
+<table><tr><th>成员</th><th>种类</th><th>类型/签名</th><th>说明</th></tr><tr><td><code>model</code></td><td>属性</td><td><code>SwitchBoardModel*</code>，CONSTANT</td><td>实时数据 + 低风险动作</td></tr><tr><td><code>modbus</code></td><td>属性</td><td><code>ModbusManager*</code>，CONSTANT</td><td>通信通道</td></tr><tr><td><code>inference</code></td><td>属性</td><td><code>InferenceManager*</code>，CONSTANT</td><td>AI 调试指标</td></tr><tr><td><code>subsys</code></td><td>属性</td><td><code>SubsystemModel*</code>，CONSTANT</td><td>页面级数据 + 导出/人脸/文件</td></tr><tr><td><code>history</code></td><td>属性</td><td><code>HistoryStore*</code>，CONSTANT</td><td>温度历史</td></tr><tr><td><code>audit</code></td><td>属性</td><td><code>AuditLog*</code>，CONSTANT</td><td>审计库</td></tr><tr><td><code>requestFaceAuth(operation, action)</code></td><td><strong>信号</strong></td><td><code>(QString, QString)</code></td><td>页面请求认证（QML 发射）</td></tr><tr><td><code>requestOpenSection(section)</code></td><td><strong>信号</strong></td><td><code>(QString)</code></td><td>页面请求跳转（QML 发射）</td></tr><tr><td><code>activity()</code></td><td><strong>信号</strong></td><td><code>()</code></td><td>任意操作 → 复位熄屏</td></tr><tr><td><code>executeAuth(action, method)</code></td><td>slot</td><td><code>(QString, QString=&quot;&quot;)</code></td><td>认证通过后执行动作；<code>method</code> 只用于审计</td></tr><tr><td><code>selfCheck(manual)</code></td><td>Q_INVOKABLE</td><td><code>QVariantMap (bool=false)</code></td><td>整机自检</td></tr><tr><td><code>auditStats()</code></td><td>Q_INVOKABLE</td><td><code>QVariantMap</code></td><td>审计统计</td></tr><tr><td><code>exportAudit(from, to)</code></td><td>Q_INVOKABLE</td><td><code>QString (QString, QString)</code></td><td>导出 CSV，返回提示文字</td></tr><tr><td><code>maintainAudit()</code></td><td>Q_INVOKABLE</td><td><code>int</code></td><td>手动跑一次保留策略</td></tr><tr><td><code>clearAudit()</code></td><td>Q_INVOKABLE</td><td><code>int</code></td><td>清空审计库，返回删除条数</td></tr><tr><td><code>opTraces(n)</code></td><td>Q_INVOKABLE</td><td><code>QVariantList (int=10)</code></td><td>最近 n 条操作轨迹</td></tr><tr><td><code>startAll()</code></td><td>slot</td><td><code>()</code></td><td>启动所有子系统</td></tr><tr><td><code>notifyActivity()</code></td><td>slot</td><td><code>()</code></td><td>复位熄屏计时</td></tr></table>
+<h2 id="B2SwitchBoardModelAppCoremodel">B.2 <code>SwitchBoardModel</code>（<code>AppCore.model</code>）</h2>
+<h3 id="属性">属性</h3>
+<table><tr><th>属性</th><th>类型</th><th>通知信号</th><th>说明</th></tr><tr><td><code>deviceStatus</code></td><td><code>QVariantMap</code></td><td><code>deviceStatusChanged</code></td><td>装置状态整表</td></tr><tr><td><code>tempPoints</code></td><td><code>QVariantList</code></td><td><code>tempPointsChanged</code></td><td>12 个测温点</td></tr><tr><td><code>primaryDiagram</code></td><td><code>QVariantMap</code></td><td><code>primaryDiagramChanged</code></td><td>一次图</td></tr><tr><td><code>control</code></td><td><code>QVariantMap</code></td><td><code>controlChanged</code></td><td>参数/模式/掩码整表</td></tr><tr><td><code>sensor2Type</code></td><td>int</td><td><code>controlChanged</code></td><td>接口2 类型（0/1/2/3）</td></tr><tr><td><code>adminCode</code></td><td>int</td><td><code>controlChanged</code></td><td>管理员密码</td></tr><tr><td><code>backlightMin</code></td><td>int</td><td><code>controlChanged</code></td><td>背光延时分钟</td></tr><tr><td><code>controlEnabled</code></td><td>bool</td><td><code>controlChanged</code></td><td>操作总许可</td></tr><tr><td><code>listingUnknown</code></td><td>bool</td><td><code>controlChanged</code></td><td>挂牌来源不明</td></tr><tr><td><code>humanPresent</code></td><td>bool</td><td><code>deviceStatusChanged</code></td><td>人体感应</td></tr><tr><td><code>boardClock</code></td><td>QString</td><td><code>deviceStatusChanged</code></td><td>主板时钟</td></tr><tr><td><code>softVer</code></td><td>QString</td><td><code>controlChanged</code></td><td>软件版本</td></tr></table>
+<h3 id="方法">方法</h3>
+<table><tr><th>成员</th><th>种类</th><th>签名</th><th>说明</th></tr><tr><td><code>verifyPassword(pwd)</code></td><td>Q_INVOKABLE</td><td><code>bool (QString)</code></td><td>与 0x0039 比对</td></tr><tr><td><code>pointOnline(idx)</code></td><td>Q_INVOKABLE</td><td><code>bool (int)</code></td><td>某测点是否在线</td></tr><tr><td><code>setManualOutput(idx,on)</code></td><td>slot</td><td><code>(int,bool)</code></td><td>手动开/关 0~4</td></tr><tr><td><code>setAutoMode(idx,on)</code></td><td>slot</td><td><code>(int,bool)</code></td><td>自动/手动 0~3</td></tr><tr><td><code>setControlInterface(on)</code></td><td>slot</td><td><code>(bool)</code></td><td>0x0037</td></tr><tr><td><code>clearEventLog()</code> / <code>clearOperationLog()</code></td><td>slot</td><td><code>()</code></td><td>线圈 8 / 9</td></tr><tr><td><code>syncTimeToBoard()</code></td><td>slot</td><td><code>()</code></td><td>写 0x000D~0x0012</td></tr><tr><td><code>voiceCommand(cmd)</code></td><td>slot</td><td><code>(int)</code></td><td>0~7</td></tr><tr><td><code>setBacklightMin(v)</code></td><td>slot</td><td><code>(int)</code></td><td>0x0038</td></tr><tr><td><code>setSensor2Type(t)</code></td><td>slot</td><td><code>(int)</code></td><td>0x0019</td></tr><tr><td><code>setAdminCode(code)</code></td><td>slot</td><td><code>(int)</code></td><td>0x0039</td></tr><tr><td><code>pairWirelessPoint(idx,hi,lo)</code></td><td>slot</td><td><code>(int,int,int)</code></td><td>0x001E~0x0035</td></tr><tr><td><code>setTempName(id,name)</code></td><td>slot</td><td><code>(int,QString)</code></td><td>屏侧改名</td></tr><tr><td><code>deviceReset()</code></td><td>slot</td><td><code>()</code></td><td>线圈 7</td></tr><tr><td><code>remoteTrip()</code></td><td>slot</td><td><code>()</code></td><td>遥控分闸（空壳）</td></tr><tr><td><code>setNoClose(on)</code> / <code>setListing(on)</code> / <code>runSelfCheck()</code></td><td>slot</td><td><code>(bool)</code> / <code>()</code></td><td>高风险，经 <code>executeAuth</code></td></tr></table>
+<h3 id="信号">信号</h3>
+<table><tr><th>信号</th><th>参数</th><th>谁接</th></tr><tr><td><code>deviceStatusChanged</code></td><td>—</td><td>所有绑 <code>deviceStatus</code> 的页面 + <code>main.qml</code></td></tr><tr><td><code>tempPointsChanged</code></td><td>—</td><td><code>TempMonitor</code></td></tr><tr><td><code>primaryDiagramChanged</code></td><td>—</td><td><code>PrimaryDiagram</code></td></tr><tr><td><code>controlChanged</code></td><td>—</td><td><code>main.qml</code>（重建菜单）、<code>DeviceStatus</code>、<code>ParamSettings</code></td></tr><tr><td><code>controlFeedback(text, ok)</code></td><td><code>(QString,bool)</code></td><td><code>main.qml</code> → toast</td></tr><tr><td><code>operationOccurred(reason)</code></td><td><code>QString</code></td><td>录像触发</td></tr><tr><td><code>alarmRaised(what)</code></td><td><code>QString</code></td><td>告警短录</td></tr><tr><td><code>operationLogged(text)</code></td><td><code>QString</code></td><td>操作记录</td></tr><tr><td><code>logsCleared(type)</code></td><td><code>int</code></td><td>清列表</td></tr></table>
+<h2 id="B3SubsystemModelAppCoresubsys">B.3 <code>SubsystemModel</code>（<code>AppCore.subsys</code>）</h2>
+<h3 id="属性-1">属性</h3>
+<table><tr><th>属性</th><th>类型</th><th>通知</th><th>用于页面</th></tr><tr><td><code>pdChannels</code></td><td><code>QVariantList</code></td><td><code>pdChanged</code></td><td>局放</td></tr><tr><td><code>events</code></td><td><code>QVariantList</code></td><td><code>eventsChanged</code></td><td>事件记录</td></tr><tr><td><code>videoChannels</code></td><td><code>QVariantList</code></td><td><code>videoChanged</code></td><td>视频</td></tr><tr><td><code>envSensors</code></td><td><code>QVariantList</code></td><td><code>envChanged</code></td><td>环境</td></tr><tr><td><code>mechRecords</code></td><td><code>QVariantList</code></td><td><code>mechChanged</code></td><td>机械特性</td></tr><tr><td><code>arcData</code></td><td><code>QVariantList</code></td><td><code>arcChanged</code></td><td>弧光</td></tr><tr><td><code>infrared</code></td><td><code>QVariantList</code>（二维）</td><td><code>infraredChanged</code></td><td>红外</td></tr><tr><td><code>faceLib</code></td><td><code>QVariantList</code></td><td><code>faceChanged</code></td><td>人脸库</td></tr><tr><td><code>fileList</code></td><td><code>QVariantList</code></td><td><code>fileChanged</code></td><td>文件管理</td></tr><tr><td><code>settings</code></td><td><code>QVariantMap</code></td><td><code>settingsChanged</code></td><td>功能设置、装置状态</td></tr><tr><td><code>storageInfo</code></td><td><code>QString</code></td><td><code>fileChanged</code></td><td>视频页存储行</td></tr></table>
+<h3 id="方法QML实际调用的">方法（QML 实际调用的）</h3>
+<table><tr><th>成员</th><th>种类</th><th>签名</th><th>说明</th></tr><tr><td><code>requestPreview(name)</code></td><td>Q_INVOKABLE</td><td><code>void</code></td><td>异步抽帧</td></tr><tr><td><code>previewReady(name,data)</code></td><td>信号</td><td><code>(QString,QVariantMap)</code></td><td>抽帧结果</td></tr><tr><td><code>recordBlockInfo(which)</code></td><td>Q_INVOKABLE</td><td><code>QVariantMap (int)</code></td><td>0=告警区 1=操作区</td></tr><tr><td><code>reloadRecordLayout()</code></td><td>Q_INVOKABLE</td><td><code>QString</code></td><td>重载布局，返回提示</td></tr><tr><td><code>faceInfo()</code></td><td>Q_INVOKABLE</td><td><code>QVariantMap</code></td><td>库状态</td></tr><tr><td><code>enrollFace(name,role,photo,embedding)</code></td><td>Q_INVOKABLE</td><td><code>QString</code></td><td>底层入库（QML 不用）</td></tr><tr><td><code>matchFace(embedding)</code></td><td>Q_INVOKABLE</td><td><code>QVariantMap</code></td><td>1:N 比对（QML 不用）</td></tr><tr><td><code>setFaceThreshold(v)</code></td><td>Q_INVOKABLE</td><td><code>QString</code></td><td>改阈值</td></tr><tr><td><code>captureFace()</code> / <code>recognizeFace()</code> / <code>enrollFaceFromCamera(...)</code></td><td>Q_INVOKABLE</td><td><code>QVariantMap</code> / <code>QString</code></td><td><strong>同步版，界面不用</strong></td></tr><tr><td><code>recognizeFaceAsync()</code></td><td>Q_INVOKABLE</td><td><code>void</code></td><td>异步识别</td></tr><tr><td><code>enrollFaceAsync(name,role)</code></td><td>Q_INVOKABLE</td><td><code>void</code></td><td>异步录入</td></tr><tr><td><code>faceWarmStart()</code> / <code>faceWarmStop()</code></td><td>Q_INVOKABLE</td><td><code>void</code></td><td>预热/停预热</td></tr><tr><td><code>faceRecognizeDone(result)</code></td><td>信号</td><td><code>QVariantMap</code></td><td>识别结果</td></tr><tr><td><code>faceEnrollDone(result)</code></td><td>信号</td><td><code>QVariantMap</code></td><td>录入结果</td></tr><tr><td><code>setSetting(k,v)</code></td><td>slot</td><td><code>(QString,QVariant)</code></td><td>改一个参数</td></tr><tr><td><code>applySettings()</code></td><td>slot</td><td><code>()</code></td><td>批量下发</td></tr><tr><td><code>refreshVideo()</code></td><td>slot</td><td><code>()</code></td><td>刷新视频通道</td></tr><tr><td><code>startEventRecord(ch,reason)</code> / <code>stopEventRecord(ch)</code></td><td>slot</td><td><code>(int,QString)</code> / <code>(int)</code></td><td>事件录像</td></tr><tr><td><code>saveSnapshot(ch)</code></td><td>slot</td><td><code>(int)</code></td><td>抓图</td></tr><tr><td><code>setRecordLen(text)</code></td><td>slot</td><td><code>(QString)</code></td><td>录像时长</td></tr><tr><td><code>refreshFiles()</code></td><td>slot</td><td><code>()</code></td><td>重读文件列表</td></tr><tr><td><code>exportFile(name)</code></td><td>slot</td><td><code>(QString)</code></td><td>导出到 U 盘</td></tr><tr><td><code>deleteFile(name)</code></td><td>slot</td><td><code>(QString)</code></td><td>删除本机文件</td></tr><tr><td><code>loadFaceLib()</code></td><td>slot</td><td><code>()</code></td><td>重读人脸库</td></tr><tr><td><code>removeFace(id)</code></td><td>slot</td><td><code>(int)</code></td><td>删人</td></tr><tr><td><code>exportEvents(filter)</code></td><td>slot</td><td><code>QString (QString)</code></td><td>导出事件报表</td></tr><tr><td><code>exportTempHistory(id)</code></td><td>slot</td><td><code>QString (int)</code></td><td>导出温度历史</td></tr><tr><td><code>addEvent(e)</code> / <code>clearLocalEvents(type)</code></td><td>slot</td><td><code>(QVariantMap)</code> / <code>(int)</code></td><td>屏侧列表维护</td></tr><tr><td><code>setPd/setMech/setEnvValues/applyRecordBlock</code></td><td>slot</td><td>驱动用</td><td>真机采集写入</td></tr><tr><td><code>recordBlockChanged()</code></td><td>信号</td><td><code>()</code></td><td>记录区有新内容</td></tr><tr><td><code>settingApplied(k,v)</code></td><td>信号</td><td><code>(QString,QVariant)</code></td><td>单项下发成功</td></tr><tr><td><code>userNotify(text,ok)</code></td><td>信号</td><td><code>(QString,bool)</code></td><td>屏侧提示</td></tr></table>
+<h2 id="B4其余四个子对象">B.4 其余四个子对象</h2>
+<table><tr><th>对象</th><th>成员</th><th>说明</th></tr><tr><td><code>AppCore.history</code></td><td><code>daily(pointId, days)</code></td><td>返回 <code>[{date,max,min,avg}]</code></td></tr><tr><td></td><td><code>monthly(pointId, months)</code></td><td>同上，按月</td></tr><tr><td><code>AppCore.inference</code></td><td><code>available</code> / <code>sim</code></td><td>模型是否可用 / 是否在模拟</td></tr><tr><td></td><td><code>sourceDesc</code></td><td>取帧来源描述</td></tr><tr><td></td><td><code>faceCount</code> / <code>bestScore</code></td><td>检出人脸数 / 最高相似度</td></tr><tr><td></td><td><code>helmetOk</code> / <code>helmetNo</code></td><td>戴/未戴安全帽</td></tr><tr><td></td><td><code>lastInfo</code></td><td>上次推理一句话</td></tr><tr><td></td><td><code>compareInfo</code></td><td>1:N 比对结果文字</td></tr><tr><td></td><td><code>detectNow()</code></td><td>立即检测一次</td></tr><tr><td><code>AppCore.audit</code></td><td><code>count</code> / <code>stats()</code> / <code>exportCsv()</code> / <code>purgeAll()</code> / <code>maintain()</code></td><td>QML 主要通过 <code>AppCore.auditStats()</code> 间接用</td></tr><tr><td></td><td><code>appended()</code></td><td>有新审计时发</td></tr><tr><td><code>AppCore.modbus</code></td><td><code>endpointText()</code></td><td>当前通道描述（rtu:/tcp:/mock）</td></tr><tr><td></td><td><code>diagnose()</code></td><td>通信诊断文字</td></tr></table>
+<h2 id="B5VideoViewimportDDCJVideo10">B.5 <code>VideoView</code>（<code>import DDCJ.Video 1.0</code>）</h2>
+<table><tr><th>成员</th><th>类型</th><th>说明</th></tr><tr><td><code>source</code></td><td>string</td><td>RTSP 地址，空=不拉流</td></tr><tr><td><code>rotate</code></td><td>int</td><td>0 / 180</td></tr><tr><td><code>live</code></td><td>bool（只读）</td><td>是否真的有帧</td></tr><tr><td><code>status</code></td><td>string（只读）</td><td>状态文字（&quot;无信号…&quot;）</td></tr><tr><td><code>fps</code></td><td>real（只读）</td><td>实测帧率</td></tr><tr><td><code>testPattern</code></td><td>bool（只读）</td><td>是否彩条</td></tr><tr><td><code>start()</code> / <code>stop()</code></td><td>方法</td><td>启停管线（幂等）</td></tr></table>
+<h2 id="B6全局量与Theme">B.6 全局量与 <code>Theme</code></h2>
+<table><tr><th>名字</th><th>类型</th><th>值/说明</th></tr><tr><td><code>AppCore</code></td><td><code>AppCore*</code></td><td>见上</td></tr><tr><td><code>Theme</code></td><td>map</td><td>12 个键，见 <code>main.cpp</code> 注入的 Theme（12 键）</td></tr><tr><td><code>screenAvailW</code> / <code>screenAvailH</code></td><td>int</td><td>可用屏幕宽/高</td></tr><tr><td><code>AiCameraView</code>（C++ 类型）</td><td>自绘组件</td><td>认证弹层实时帧（每 66 ms 画最新帧）</td></tr><tr><td><code>DDCJ.Video</code></td><td>模块</td><td>注册 <code>VideoView</code></td></tr></table>
+<p>---</p>
+<h1 id="附录C字段字典每个maplist的每个键">附录 C 字段字典（每个 map/list 的每个键）</h1>
+<h2 id="C1deviceStatusAppCoremodeldeviceStatus">C.1 <code>deviceStatus</code>（<code>AppCore.model.deviceStatus</code>）</h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th><th>寄存器</th></tr><tr><td><code>temp1</code> / <code>temp2</code></td><td>real</td><td>断路器室 / 电缆室温度 ℃</td><td>0x0107 / 0x0109（÷10）</td></tr><tr><td><code>hum1</code> / <code>hum2</code></td><td>int</td><td>湿度 %RH</td><td>0x0108 / 0x010A</td></tr><tr><td><code>almT1</code> / <code>almH1</code></td><td>bool</td><td>1 路温度 / 湿度越限</td><td>0x0102</td></tr><tr><td><code>almT2</code> / <code>almH2</code></td><td>bool</td><td>2 路温度 / 湿度越限</td><td>0x0102</td></tr><tr><td><code>heat1</code> / <code>heat2</code></td><td>bool</td><td>加热1 / 加热2 继电器闭合</td><td>线圈 1/2 回读</td></tr><tr><td><code>fan</code></td><td>bool</td><td>排风</td><td>线圈 4</td></tr><tr><td><code>dehumid</code></td><td>bool</td><td>除湿</td><td>线圈 3</td></tr><tr><td><code>light</code></td><td>bool</td><td>照明</td><td>线圈 5</td></tr><tr><td><code>alarm</code></td><td>bool</td><td>告警输出</td><td>线圈 6</td></tr><tr><td><code>lockClosed</code></td><td>bool</td><td>带电闭锁触点</td><td>0x0106</td></tr><tr><td><code>lockAction</code></td><td>bool</td><td>闭锁继电器动作</td><td>线圈</td></tr><tr><td><code>comm</code></td><td>bool</td><td>通信正常</td><td>通信状态</td></tr><tr><td><code>inClose</code></td><td>bool</td><td>合位</td><td>0x0101</td></tr><tr><td><code>inOpen</code></td><td>bool</td><td>分位</td><td>0x0101</td></tr><tr><td><code>inTest</code></td><td>bool</td><td>试验位置</td><td>0x0101</td></tr><tr><td><code>inWork</code></td><td>bool</td><td>工作位置</td><td>0x0101</td></tr><tr><td><code>inEarth</code></td><td>bool</td><td>接地刀合</td><td>0x0101</td></tr><tr><td><code>inStore</code></td><td>bool</td><td>已储能</td><td>0x0101</td></tr><tr><td><code>inSpare</code></td><td>bool</td><td>备用</td><td>0x0101</td></tr><tr><td><code>pWireless</code></td><td>bool</td><td>无线测温在线</td><td>0x0106</td></tr><tr><td><code>pWsd1</code> / <code>pWsd2</code></td><td>bool</td><td>温湿度1 / 2 在线</td><td>0x0106</td></tr><tr><td><code>pArc</code></td><td>bool</td><td>弧光在线</td><td>0x0106</td></tr><tr><td><code>pPd</code></td><td>bool</td><td>局放在线</td><td>0x0106</td></tr><tr><td><code>pSmoke</code></td><td>bool</td><td>烟感在线</td><td>0x0106</td></tr><tr><td><code>pTouch</code></td><td>bool</td><td>触摸屏在线</td><td>0x0106</td></tr><tr><td><code>pVoice</code></td><td>bool</td><td>语音在线</td><td>0x0106</td></tr><tr><td><code>pHuman</code></td><td>bool</td><td>人体感应</td><td>0x0106</td></tr><tr><td><code>boardClock</code></td><td>string</td><td>主板时钟 <code>yyyy-MM-dd HH:mm:ss</code></td><td>0x003A</td></tr></table>
+<h2 id="C2controlAppCoremodelcontrol">C.2 <code>control</code>（<code>AppCore.model.control</code>）</h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th><th>寄存器</th></tr><tr><td><code>autoHeat1</code> / <code>autoHeat2</code></td><td>bool</td><td>加热1/2 自动模式</td><td>0x0018</td></tr><tr><td><code>autoDehum</code></td><td>bool</td><td>除湿自动</td><td>0x0018</td></tr><tr><td><code>autoFan</code></td><td>bool</td><td>排风自动</td><td>0x0018</td></tr><tr><td><code>sensor2Type</code></td><td>int</td><td>接口2：0 不用 / 1 弧光 / 2 烟感 / 3 机械特性</td><td>0x0019</td></tr><tr><td><code>listingState</code></td><td>int</td><td>挂牌：0 停电 / 1 送电 / 2 已接地 / 3 禁止合闸有人操作 / 4 未知</td><td>0x0104</td></tr><tr><td><code>noClose</code></td><td>bool</td><td>禁止合闸已投入（屏侧掩码）</td><td>线圈 13</td></tr><tr><td><code>listed</code></td><td>bool</td><td>已挂牌（屏侧掩码）</td><td>线圈 14</td></tr><tr><td><code>noCloseVerified</code></td><td>bool</td><td>禁止合闸是否经回读确认</td><td>屏侧</td></tr><tr><td><code>controlEnabled</code></td><td>bool</td><td>操作总许可</td><td>屏侧+C++</td></tr><tr><td><code>backlightMin</code></td><td>int</td><td>背光延时 min（0=常亮）</td><td>0x0038</td></tr><tr><td><code>adminCode</code></td><td>int</td><td>管理员密码 1~9999</td><td>0x0039</td></tr><tr><td><code>softVer</code></td><td>string</td><td>软件版本</td><td>0x0000 区</td></tr><tr><td><code>moduleAddr</code></td><td>int</td><td>模块地址 1~247</td><td>0x0000</td></tr><tr><td><code>baud</code></td><td>int</td><td>对外 485 波特率</td><td>0x0001</td></tr></table>
+<h2 id="C3primaryDiagram">C.3 <code>primaryDiagram</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>breaker</code></td><td>bool</td><td>断路器合位（true=合）</td></tr><tr><td><code>breakerState</code></td><td>int</td><td>0 分 / 1 合 / 2 未知</td></tr><tr><td><code>handcart</code></td><td>int</td><td>0 工作位 / 1 试验位 / 2 中间</td></tr><tr><td><code>earth</code></td><td>bool</td><td>接地刀合</td></tr><tr><td><code>store</code></td><td>bool</td><td>已储能</td></tr><tr><td><code>live</code></td><td>bool</td><td>高压带电</td></tr></table>
+<h2 id="C4tempPointsi">C.4 <code>tempPoints[i]</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>id</code></td><td>int</td><td>1~12</td></tr><tr><td><code>tag</code></td><td>string</td><td><code>A1</code>~<code>C4</code></td></tr><tr><td><code>name</code></td><td>string</td><td>上触臂/下触臂/母线/电缆出线 + 相</td></tr><tr><td><code>phase</code></td><td>string</td><td><code>&quot;A&quot;</code> / <code>&quot;B&quot;</code> / <code>&quot;C&quot;</code></td></tr><tr><td><code>t</code></td><td>real</td><td>温度 ℃</td></tr><tr><td><code>online</code></td><td>bool</td><td>在线（&gt;300 s 无数据判失联）</td></tr><tr><td><code>level</code></td><td>int</td><td>−1 失联 / 0 正常 / 1 注意 / 2 告警</td></tr></table>
+<h2 id="C5envSensorsi">C.5 <code>envSensors[i]</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>name</code></td><td>string</td><td>名称</td></tr><tr><td><code>value</code></td><td>real</td><td>数值</td></tr><tr><td><code>unit</code></td><td>string</td><td><code>℃</code> / <code>%RH</code> / <code>mW/cm²</code> / <code>ppm</code></td></tr><tr><td><code>online</code></td><td>bool</td><td>在线</td></tr><tr><td><code>alarm</code></td><td>bool</td><td>越限</td></tr><tr><td><code>key</code></td><td>string</td><td>内部键</td></tr><tr><td><code>opt</code></td><td>int</td><td>0 常显 / 1 仅弧光 / 2 仅烟感</td></tr></table>
+<h2 id="C6pdChannelsi">C.6 <code>pdChannels[i]</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>id</code></td><td>int</td><td>1~3</td></tr><tr><td><code>tag</code></td><td>string</td><td><code>AA</code> / <code>TEV</code> / <code>UHF</code></td></tr><tr><td><code>name</code></td><td>string</td><td>通道名</td></tr><tr><td><code>count</code></td><td>int</td><td>放电次数</td></tr><tr><td><code>amp</code></td><td>real</td><td>幅值</td></tr><tr><td><code>mean</code></td><td>real</td><td>均值</td></tr><tr><td><code>unit</code></td><td>string</td><td><code>dBμV</code> / <code>dBmV</code> / <code>dBm</code></td></tr><tr><td><code>alarm</code></td><td>bool</td><td>告警</td></tr><tr><td><code>level</code></td><td>int</td><td>0/1/2</td></tr></table>
+<h2 id="C7mechRecordsi">C.7 <code>mechRecords[i]</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>time</code></td><td>string</td><td>时间</td></tr><tr><td><code>op</code></td><td>string</td><td><code>&quot;合闸&quot;</code> / <code>&quot;分闸&quot;</code></td></tr><tr><td><code>current</code></td><td>real</td><td>电流 A</td></tr><tr><td><code>duration</code></td><td>int</td><td>时长 ms</td></tr><tr><td><code>speed</code></td><td>real</td><td>速度 m/s</td></tr></table>
+<h2 id="C8arcData">C.8 <code>arcData</code></h2>
+<table><tr><th>下标</th><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>[0]</code></td><td><code>label</code></td><td>string</td><td>&quot;弧光强度&quot;</td></tr><tr><td></td><td><code>value</code></td><td>real</td><td>mW/cm²</td></tr><tr><td></td><td><code>unit</code></td><td>string</td><td><code>mW/cm²</code></td></tr><tr><td></td><td><code>alarm</code></td><td>bool</td><td>是否告警</td></tr><tr><td></td><td><code>bar</code> / <code>ratio</code></td><td>real</td><td>柱条比例（QML 未用）</td></tr><tr><td><code>[1]</code></td><td><code>value</code></td><td>real</td><td>告警值（原始 1~1023）</td></tr><tr><td><code>[2]</code></td><td><code>value</code></td><td>int</td><td>状态码</td></tr></table>
+<h2 id="C9videoChannelsi">C.9 <code>videoChannels[i]</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>id</code></td><td>int</td><td>通道号</td></tr><tr><td><code>name</code></td><td>string</td><td>通道名</td></tr><tr><td><code>rtsp</code></td><td>string</td><td>RTSP 地址（空=未接入）</td></tr><tr><td><code>online</code></td><td>bool</td><td>配置了地址</td></tr><tr><td><code>rec</code></td><td>bool</td><td>正在录像</td></tr><tr><td><code>rotate</code></td><td>int</td><td>0 / 180</td></tr><tr><td><code>note</code></td><td>string</td><td>录制时可能带&quot;测试画面&quot;</td></tr></table>
+<h2 id="C10eventsi">C.10 <code>events[i]</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>time</code></td><td>string</td><td>时间</td></tr><tr><td><code>type</code></td><td>int</td><td>0 告警 / 1 操作</td></tr><tr><td><code>text</code></td><td>string</td><td>描述</td></tr><tr><td><code>value</code></td><td>string</td><td>附带值（可空）</td></tr><tr><td><code>level</code></td><td>int</td><td>0/1/2</td></tr><tr><td><code>sim</code></td><td>bool</td><td>示例条目</td></tr></table>
+<h2 id="C11fileListi">C.11 <code>fileList[i]</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>name</code></td><td>string</td><td>文件名（导出/删除用）</td></tr><tr><td><code>size</code></td><td>string</td><td>人类可读大小</td></tr><tr><td><code>time</code></td><td>string</td><td>生成时间</td></tr><tr><td><code>type</code></td><td>string</td><td>录像 / 图片 / 报表 / 配置 / 数据</td></tr><tr><td><code>path</code></td><td>string</td><td>真实路径（空=无实体）</td></tr><tr><td><code>sim</code></td><td>bool</td><td>内容是否测试画面</td></tr></table>
+<h2 id="C12faceLibi">C.12 <code>faceLib[i]</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>id</code></td><td>int</td><td>人员 id</td></tr><tr><td><code>name</code></td><td>string</td><td>姓名</td></tr><tr><td><code>role</code></td><td>string</td><td>管理员 / 运维</td></tr><tr><td><code>faces</code></td><td>int</td><td>照片张数</td></tr><tr><td><code>time</code></td><td>string</td><td>登记时间</td></tr><tr><td></td><td></td><td></td></tr></table>
+<h2 id="C13settings">C.13 <code>settings</code></h2>
+<p>见 7.6 功能设置页的 22 键表。</p>
+<h2 id="C14recordBlockInfowhich">C.14 <code>recordBlockInfo(which)</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>which</code></td><td>int</td><td>0 告警 / 1 操作</td></tr><tr><td><code>title</code></td><td>string</td><td>&quot;告警事件区 0x0200&quot; / &quot;操作记录区 0x0D00&quot;</td></tr><tr><td><code>seen</code></td><td>bool</td><td>是否读到过</td></tr><tr><td><code>ok</code></td><td>bool</td><td>是否成功解包</td></tr><tr><td><code>error</code></td><td>string</td><td>失败原因</td></tr><tr><td><code>source</code></td><td>string</td><td>布局来源（builtin / 文件名）</td></tr><tr><td><code>totalWords</code></td><td>int</td><td>区总字数（161 / 141）</td></tr><tr><td><code>recordWords</code></td><td>int</td><td>每条字数（8 / 7）</td></tr><tr><td><code>maxRecords</code></td><td>int</td><td>容量（20）</td></tr><tr><td><code>hasFields</code></td><td>bool</td><td>布局是否带字段定义</td></tr><tr><td><code>rawWords</code></td><td>int</td><td>已读字数</td></tr><tr><td><code>truncated</code></td><td>bool</td><td>是否只读到一部分</td></tr><tr><td><code>countKnown</code></td><td>bool</td><td>条数是否可信</td></tr><tr><td><code>countRaw</code></td><td>int</td><td>原始条数字</td></tr><tr><td><code>count</code></td><td>int</td><td>有效条数</td></tr><tr><td><code>records[i].idx</code></td><td>int</td><td>第几条（1 起）</td></tr><tr><td><code>records[i].raw</code></td><td>string</td><td>原始十六进制字</td></tr><tr><td><code>records[i].values[j].name</code></td><td>string</td><td>字段名</td></tr><tr><td><code>records[i].values[j].text</code></td><td>string</td><td>字段值（人话）</td></tr></table>
+<h2 id="C15selfCheck">C.15 <code>selfCheck()</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>items[i].group</code></td><td>string</td><td>分组（通信/时间/存储/可写/服务）</td></tr><tr><td><code>items[i].name</code></td><td>string</td><td>条目名</td></tr><tr><td><code>items[i].value</code></td><td>string</td><td>当前值（已格式化）</td></tr><tr><td><code>items[i].level</code></td><td>int</td><td>0/1/2</td></tr><tr><td><code>items[i].note</code></td><td>string</td><td>一句话说明</td></tr><tr><td><code>limits</code></td><td>string[]</td><td>能力边界文案</td></tr><tr><td><code>level</code></td><td>int</td><td>总体等级</td></tr><tr><td><code>levelText</code></td><td>string</td><td>总体结论</td></tr><tr><td><code>stamp</code></td><td>string</td><td>检测时刻</td></tr></table>
+<h2 id="C16auditStats">C.16 <code>auditStats()</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>ready</code></td><td>bool</td><td>库是否打开</td></tr><tr><td><code>path</code></td><td>string</td><td>库路径</td></tr><tr><td><code>rows</code></td><td>int</td><td>条数</td></tr><tr><td><code>bytes</code></td><td>int</td><td>字节数</td></tr><tr><td><code>days</code></td><td>int</td><td>保留天数（730）</td></tr><tr><td><code>maxMB</code></td><td>int</td><td>体积上限（200）</td></tr><tr><td><code>oldest</code> / <code>newest</code></td><td>string</td><td>最早 / 最新时间</td></tr></table>
+<h2 id="C17opTracesni">C.17 <code>opTraces(n)[i]</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>id</code></td><td>string</td><td>轨迹号</td></tr><tr><td><code>action</code></td><td>string</td><td>动作名</td></tr><tr><td><code>auth</code></td><td>string</td><td><code>face</code> / <code>password</code> / 空</td></tr><tr><td><code>start</code></td><td>string</td><td>开始时间</td></tr><tr><td><code>durMs</code></td><td>int</td><td>总耗时</td></tr><tr><td><code>ok</code></td><td>bool</td><td>成功</td></tr><tr><td><code>open</code></td><td>bool</td><td>仍在执行</td></tr><tr><td><code>stages[j].t</code></td><td>string</td><td>阶段时刻</td></tr><tr><td><code>stages[j].phase</code></td><td>string</td><td>阶段名（认证/动作/下发/回执/回读/审计）</td></tr><tr><td><code>stages[j].detail</code></td><td>string</td><td>细节</td></tr><tr><td><code>stages[j].ok</code></td><td>bool</td><td>该阶段是否正常</td></tr></table>
+<h2 id="C18人脸结果">C.18 人脸结果</h2>
+<p><code>faceRecognizeDone(r)</code>：</p>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>ok</code></td><td>bool</td><td>是否认出</td></tr><tr><td><code>name</code></td><td>string</td><td>人名（可能空）</td></tr><tr><td><code>score</code></td><td>real</td><td>相似度 0~1</td></tr><tr><td><code>threshold</code></td><td>real</td><td>阈值（默认 0.95）</td></tr><tr><td><code>reason</code></td><td>string</td><td>失败码（见 3.4 识别结果处理）</td></tr><tr><td><code>detail</code></td><td>string</td><td>失败细节</td></tr></table>
+<p><code>faceEnrollDone(r)</code>：<code>ok</code> / <code>reason</code> / <code>detail</code> / <code>name</code> / <code>photo</code> / <code>faces</code>。</p>
+<h2 id="C19previewReadynamedata">C.19 <code>previewReady(name, data)</code></h2>
+<table><tr><th>键</th><th>类型</th><th>含义</th></tr><tr><td><code>ok</code></td><td>bool</td><td>是否成功</td></tr><tr><td><code>stepSec</code></td><td>int</td><td>每几秒一帧（5）</td></tr><tr><td><code>frames</code></td><td>string[]</td><td>帧图片 URL</td></tr><tr><td><code>count</code></td><td>int</td><td>帧数</td></tr><tr><td><code>error</code></td><td>string</td><td>失败原因</td></tr><tr><td><code>log</code></td><td>string</td><td>失败日志尾巴</td></tr></table>
+<p>---</p>
+<h1 id="附录D21个文件清单重构前基线快照行数与合计4006只对应11-27前的代码结构当前53个8159行见010">附录 D 21 个文件清单（<strong>重构前基线快照</strong>：行数与合计 4006 只对应 11-27 前的代码结构；当前 53 个 / 8159 行见 §0.10）</h1>
+<table><tr><th>#</th><th>文件</th><th>行数</th><th>角色</th><th>数据源</th><th>定时器</th></tr><tr><td>1</td><td><code>main.qml</code></td><td>344</td><td>骨架/导航/认证接线</td><td>全部</td><td>1000×2、400、2800</td></tr><tr><td>2</td><td><code>BottomNav.qml</code></td><td>39</td><td>底栏 5 Tab</td><td>内联 5 字符串</td><td>—</td></tr><tr><td>3</td><td><code>FaceAuthDialog.qml</code></td><td>269</td><td>认证弹层</td><td><code>subsys</code> 识别</td><td>600、800、500</td></tr><tr><td>4</td><td><code>components/PageHeader.qml</code></td><td>22</td><td>标题</td><td><code>Theme</code></td><td>—</td></tr><tr><td>5</td><td><code>components/StatusDot.qml</code></td><td>26</td><td>在线点</td><td>传入 <code>online</code></td><td>—</td></tr><tr><td>6</td><td><code>components/StatusPill.qml</code></td><td>33</td><td>继电器胶囊</td><td>传入 <code>closed</code></td><td>—</td></tr><tr><td>7</td><td><code>components/StatusBit.qml</code></td><td>32</td><td>开关位</td><td>传入 <code>on</code></td><td>—</td></tr><tr><td>8</td><td><code>pages/PrimaryDiagram.qml</code></td><td>249</td><td>一次图 + 高危操作</td><td><code>primaryDiagram</code>、<code>control</code></td><td>—</td></tr><tr><td>9</td><td><code>pages/DeviceStatus.qml</code></td><td>274</td><td>装置状态 6 卡</td><td><code>deviceStatus</code>、<code>control</code>、<code>settings</code></td><td>—</td></tr><tr><td>10</td><td><code>pages/TempMonitor.qml</code></td><td>297</td><td>12 点测温 + 历史</td><td><code>tempPoints</code>、<code>history</code></td><td>弹窗内按需</td></tr><tr><td>11</td><td><code>pages/EnvMonitor.qml</code></td><td>76</td><td>环境 5 卡</td><td><code>envSensors</code></td><td>—</td></tr><tr><td>12</td><td><code>pages/VideoPage.qml</code></td><td>219</td><td>双路视频 + 抓图</td><td><code>videoChannels</code>、<code>inference</code></td><td><code>VideoView</code> 自管</td></tr><tr><td>13</td><td><code>pages/PartialDischarge.qml</code></td><td>108</td><td>局放 3 通道 + PRPD</td><td><code>pdChannels</code></td><td>700</td></tr><tr><td>14</td><td><code>pages/MechChar.qml</code></td><td>167</td><td>机械特性 + 趋势</td><td><code>mechRecords</code></td><td>—（缺陷：图表不重绘）</td></tr><tr><td>15</td><td><code>pages/Infrared.qml</code></td><td>107</td><td>热图 + 色标</td><td><code>infrared</code></td><td>1000</td></tr><tr><td>16</td><td><code>pages/ArcProtect.qml</code></td><td>108</td><td>弧光强度/阈值/状态</td><td><code>arcData</code></td><td>—</td></tr><tr><td>17</td><td><code>pages/EventLog.qml</code></td><td>546</td><td>记录三层 + 审计 + 轨迹</td><td><code>events</code>、<code>auditStats</code>、<code>opTraces</code>、<code>recordBlockInfo</code></td><td>8000、2500、12000</td></tr><tr><td>18</td><td><code>pages/ParamSettings.qml</code></td><td>315</td><td>参数设置</td><td><code>settings</code></td><td>—</td></tr><tr><td>19</td><td><code>pages/FaceLibrary.qml</code></td><td>158</td><td>人脸库管理</td><td><code>faceLib</code></td><td>—</td></tr><tr><td>20</td><td><code>pages/FileManager.qml</code></td><td>405</td><td>文件浏览/预览/导出/删除</td><td><code>fileList</code></td><td>—</td></tr><tr><td>21</td><td><code>pages/SystemCheck.qml</code></td><td>212</td><td>自检</td><td><code>selfCheck()</code></td><td>3000</td></tr><tr><td></td><td><strong>合计</strong></td><td><strong>4006</strong></td><td></td><td></td><td></td></tr></table>
+<p>---</p>
+<h1 id="附录E术语表">附录 E 术语表</h1>
+<table><tr><th>术语</th><th>含义</th></tr><tr><td>一次图</td><td>开关柜主回路单线图：母线→断路器→手车→接地刀→柜体</td></tr><tr><td>手车</td><td>断路器可抽出部分；工作位=接入回路，试验位=退出但带电</td></tr><tr><td>储能</td><td>断路器合闸弹簧已储能，具备合闸能力</td></tr><tr><td>挂牌</td><td>检修时挂&quot;禁止操作&quot;牌；与&quot;禁止合闸&quot;是两个独立操作</td></tr><tr><td>禁止合闸</td><td>电气闭锁，禁止断路器合闸（线圈 13）</td></tr><tr><td>带电闭锁</td><td>柜内带电时闭锁柜门/操作</td></tr><tr><td>开入</td><td>开关量输入（无源触点），本项目 7 路</td></tr><tr><td>线圈</td><td>Modbus 的位寄存器（0x01/0x05 读写）</td></tr><tr><td>寄存器</td><td>Modbus 的 16 位字（0x03/0x06 读写）</td></tr><tr><td>点表</td><td>主板寄存器/线圈地址与含义的对照表（本项目 V1.1）</td></tr><tr><td>主站/从站</td><td>屏是主站，GD32 主板是从站 0x01</td></tr><tr><td>失联</td><td>测点超过 300 s 没有数据</td></tr><tr><td>越限</td><td>温度/湿度超过设定门限</td></tr><tr><td>回读</td><td>写完之后再读一次，确认真的生效</td></tr><tr><td>掩码</td><td>屏侧记录&quot;自己下发过哪一路&quot;，用于解释合并状态</td></tr><tr><td>审计</td><td>屏侧 SQLite 记的终态（谁/何时/对什么/成没成）</td></tr><tr><td>轨迹</td><td>一次操作的过程与每段耗时（内存，最近 50 条）</td></tr><tr><td>软报/硬报</td><td>屏侧判断（软）/ 主板触点（硬）—— 本项目一律以主板位为准</td></tr><tr><td>预建</td><td>启动后在后台把页面先建出来，切页只切可见性</td></tr><tr><td>常驻复用</td><td>页面不销毁，切走只是 <code>visible=false</code></td></tr><tr><td>设计画布</td><td>600×1024 的逻辑坐标，整体等比缩放</td></tr></table></div></div></body></html>

@@ -1,0 +1,6 @@
+[Unit]
+Description=Unmount USB partition %I
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/umount -l /media/root/%i

@@ -1,0 +1,124 @@
+# 电卫士 · 开关柜综合状态监测装置
+#
+# 本仓库只跟踪「自己做的东西」：源码、文档、联调脚本、日志。
+# 厂商资料（SDK / 芯片手册 / 参考设计）体积以 GB 计且不归我们维护，
+# 一律不入库 —— 需要时按 AGENTS.md 里记的来路重新下载。
+#
+# 首次提交前核对：git status --porcelain | wc -l  与  git ls-files -s | wc -l
+
+# ---------- 厂商大件（GB 级，走局域网共享，别提交） ----------
+# 三个 tgz（SDK 5.6G / Ubuntu 2.1G / Debian 1.3G）超 GitHub 单文件 100M 上限，挂局域网给同事
+开发资料/sdk/01-SDK/
+# SDK 目录里的搭建脚本与指南入库；本机调试探针/截图不入库
+开发资料/sdk/probe_vnc_*.py
+开发资料/sdk/board_shot_reconnect.png
+开发资料/cn/
+开发资料/tool/
+开发资料/硬件资料/
+# 烧录工具：两个 zip + README + 热键脚本入库；解压出的目录不入库
+开发资料/烧录工具/DriverAssitant_v5.13/
+开发资料/烧录工具/RKDevTool_Release_v3.36/
+# 开发资料里其余接入说明不上传（只保留 sdk / 烧录工具 / modbus）
+开发资料/视频接入/
+开发资料/AI接入/
+# 硬件资料：只放「外设规格书」6 个 PDF 入库（AGENTS.md §5.1 引脚取证依据，约 10 MB）
+# 其余子目录体积大且厂商版权（MIPI屏 204M / 核心板 38.7M / 7寸单元 74.4M），不入库
+硬件资料/*
+!硬件资料/外设/
+!硬件资料/外设/*.pdf
+*.tgz
+*.tar.gz
+*.tar.xz
+*.img
+*.iso
+*.rar
+*.7z
+
+# ---------- 原始资料里的重型二进制（.doc 说明手册 16M、Altium 工程） ----------
+原始资料/
+*.SchDoc
+*.PcbDoc
+*.PrjPcb
+
+# ---------- Qt 编译产物 ----------
+qt-app/build-*/
+qt-app/*.o
+qt-app/moc_*
+qt-app/moc_predefs.h
+qt-app/Makefile
+qt-app/qrc_*.cpp
+qt-app/qrc_*.o
+qt-app/.qmake.stash
+qt-app/ddcj_terminal
+
+# ---------- rootfs 组装中间产物（19 MB 应用 + 服务拷贝，产物不入库；源料在 bsp/rootfs-payload/） ----------
+bsp/staging/
+bsp/scripts/__pycache__/
+
+# ---------- 不上传 GitHub 的本地目录（跟同事协作只需代码与 docs，这些是本机资料） ----------
+# 技能：本体在 D:/AI-agent/AI_skill，本项目 skills/ 是本机 junction（不上传）
+skills/
+# 一键启动：本机 .bat 转发入口，含本机路径
+一键启动/
+# AI 工作记忆与本机临时产物（memory/、tmp_pdf/、patch 工作目录、临时脚本）
+# 经验已固化进 docs/explanation/经验/，不依赖本目录
+.workbuddy/
+# 个人复盘 / 面试素材（非公司交付物）
+实习日志/
+# 本机 IDE/工具产物
+.codeartsdoer/
+
+# ---------- 调试截图：只留证据目录 ----------
+开发资料/modbus/04_部署/*.png
+!开发资料/modbus/04_部署/证据截图/
+开发资料/modbus/04_部署/*.db
+
+# ---------- Python 运行时产物 ----------
+__pycache__/
+*.pyc
+
+# ---------- 虚拟串口从站的端口文件（每次启动都变，_rtu_port.txt 是运行时产物） ----------
+开发资料/modbus/01_模拟从站/_rtu_port.txt
+
+# ---------- 临时验证脚本 ----------
+.tmp_*.sh
+
+# ---------- 系统垃圾 ----------
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 从站故障开关（运行时会改，值 none）
+开发资料/modbus/01_模拟从站/_fault.txt
+
+# 本地临时脚本（EDA 桥调试等），不入库
+.tmp_*
+_bootlog.txt
+
+# rootfs 源料：**文本配置入库**（服务单元 / rc.local / udev 规则 / nmconnection / layout json
+# 是唯一可追溯源，改了必须能 diff）；大二进制可再生、不入库（Qt 库与 QML 从 deb 解出、
+# 应用由 qt-app/交叉编译.sh 重编、模型随 SDK 提供）。
+bsp/rootfs-payload/usr/lib/
+bsp/rootfs-payload/root/models/
+bsp/rootfs-payload/root/qt-app/ddcj_terminal
+
+# 分区备份/烧录镜像不入库
+_backup_*/
+*.img
+_q.tgz
+_boot_*.txt
+
+# ---------- EDA 页面源码快照（本地备份，可再生，不入库） ----------
+backups/eda/
+
+# ---------- 镜像制作中间产物（resource_tool --unpack 产出，可再生） ----------
+# out/{rk-kernel.dtb, logo.bmp, logo_kernel.bmp} 是 resource.img 解包结果，
+# 每次重打 resource.img 都会重出；真源是 bsp/dts 与厂商 logo 原件。
+out/
+
+# ---------- 临时校验脚本输出 ----------
+checklinks*.py
+countdocs*.py
+# ---------- 本地工具产物（CodeArts Agent 工作目录，不入库） ----------
+.arts/
+.security/

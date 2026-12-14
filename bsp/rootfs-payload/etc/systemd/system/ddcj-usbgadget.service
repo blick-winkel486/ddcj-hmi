@@ -1,0 +1,15 @@
+[Unit]
+Description=DDCJ USB RNDIS gadget (Type-C 当调试网口用)
+Documentation=file:/usr/local/sbin/ddcj-usbgadget.sh
+# 真板没有 RJ45，单板调试靠这根 Type-C：板侧 usb0 = 192.168.42.1/24
+After=local-fs.target sys-kernel-config.mount
+Wants=sys-kernel-config.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ddcj-usbgadget.sh
+# 插线/拔线不需要重启服务，脚本本身幂等
+
+[Install]
+WantedBy=multi-user.target

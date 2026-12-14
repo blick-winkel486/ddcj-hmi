@@ -1,0 +1,96 @@
+{
+  "_meta": {
+    "board": "转接板 (开发板 DC-YM568 ↔ 模组: GC2053摄像头 / MX070WS115-A0屏 / GT911触摸)",
+    "pitch": "0.5mm 下接 FPC",
+    "all_gnd_shared": true,
+    "note_camera_pin_count": "用户口述21pin，但模组图实测为24pin(1~24)，本表按24pin出；若实物确为21pin请告知改连接器",
+    "note_led_voltage": "开发板 MIPI_VLED+/- 假设=12V(屏背光4串7并 12V/140mA)；需实物/规格书确认",
+    "note_screen_vsp_vsn": "屏 MX070WS115-A0 屏内FPC板载DC-DC自升VGH/VGL/AVDD/VCOM，不需要开发板的VSP_5V5/VSN_-5V5，这两组悬空"
+  },
+  "connectors": {
+    "J_IN_DSI":  {"role": "dev_board", "dir": "in",  "pins": 40, "desc": "开发板 MIPI DSI 屏接口 40pin 0.5mm 下接"},
+    "J_OUT_LCD": {"role": "module",    "dir": "out", "pins": 40, "desc": "屏 MX070WS115-A0 40pin FPC 0.5mm 下接"},
+    "J_IN_CSI":  {"role": "dev_board", "dir": "in",  "pins": 40, "desc": "开发板 MIPI CSI 摄像头接口 40pin 0.5mm 下接"},
+    "J_OUT_CAM": {"role": "module",    "dir": "out", "pins": 24, "desc": "GC2053 摄像头模组 24pin FPC 0.5mm 下接"},
+    "J_IN_TP":   {"role": "dev_board", "dir": "in",  "pins": 6,  "desc": "开发板 I2C 触摸 6pin 0.5mm 下接"},
+    "J_OUT_TP":  {"role": "module",    "dir": "out", "pins": 6,  "desc": "GT911 触摸模组 6pin FPC 0.5mm 下接"}
+  },
+  "pinout_dev_DSI": {
+    "1": "MIPI_VLED+", "2": "MIPI_VLED+", "3": "VSP_5V5", "4": "VSP_5V5",
+    "5": "NC", "6": "VSN_-5V5", "7": "VSN_-5V5", "8": "NC",
+    "9": "MIPI_VLED-", "10": "MIPI_VLED-", "11": "GND", "12": "NC", "13": "NC",
+    "14": "MIPI_BL_PWMO", "15": "NC", "16": "GND", "17": "NC", "18": "NC", "19": "GND",
+    "20": "MIPI_TX1_D3_P", "21": "MIPI_TX1_D3_N", "22": "GND", "23": "MIPI_TX1_D2_P", "24": "MIPI_TX1_D2_N",
+    "25": "GND", "26": "MIPI_TX1_CLK_P", "27": "MIPI_TX1_CLK_N", "28": "GND", "29": "MIPI_TX1_D1_P", "30": "MIPI_TX1_D1_N",
+    "31": "GND", "32": "MIPI_TX1_D0_P", "33": "MIPI_TX1_D0_N", "34": "GND", "35": "NC", "36": "RSTSET(GPIO4_C6)",
+    "37": "GND", "38": "VCC_MIPI(1.8V)", "39": "VCC_LCD1(3.3V)", "40": "NC"
+  },
+  "pinout_screen_LCD": {
+    "1": "NC", "2": "VDD(3.3V)", "3": "VDD(3.3V)", "4": "GND", "5": "RESET(3.3V)", "6": "NC", "7": "GND",
+    "8": "MIPI_D0N", "9": "MIPI_D0P", "10": "GND", "11": "MIPI_D1N", "12": "MIPI_D1P", "13": "GND",
+    "14": "MIPI_CKN", "15": "MIPI_CKP", "16": "GND", "17": "MIPI_D2N", "18": "MIPI_D2P", "19": "GND",
+    "20": "MIPI_D3N", "21": "MIPI_D3P", "22": "GND", "23": "NC", "24": "NC", "25": "GND", "26": "NC",
+    "27": "PWM0", "28": "NC", "29": "NC", "30": "GND", "31": "LEDK", "32": "LEDK", "33": "NC", "34": "NC",
+    "35": "NC", "36": "NC", "37": "NC", "38": "NC", "39": "LEDA", "40": "LEDK_DUMMY:LEDA"
+  },
+  "pinout_dev_CSI": {
+    "1": "IR_AVDD2V8", "2": "RGB_AVDD3V3", "3": "IR_RGB_PWDN(GPIO4_B4)", "4": "MIPI_RST0(GPIO3_B6)",
+    "5": "I2C4_SCL_M0_CAM(1.8V)", "6": "I2C4_SDA_M0_CAM(1.8V)", "7": "GND", "8": "IR_MCLK0", "9": "GND",
+    "10": "MIPI_CSI_RX_CLK0P", "11": "MIPI_CSI_RX_CLK0N", "12": "GND", "13": "MIPI_CSI_RX_D0P", "14": "MIPI_CSI_RX_D0N",
+    "15": "GND", "16": "MIPI_CSI_RX_D1P", "17": "MIPI_CSI_RX_D1N", "18": "GND", "19": "DOVDD1V8", "20": "NC", "21": "NC",
+    "22": "IR_DVDD1V2", "23": "RGB_DVDD1V2", "24": "IR_RGB_PWDN(GPIO4_B4)", "25": "MIPI_RST1(GPIO4_B5)", "26": "GND",
+    "27": "MIPI_MCLK1", "28": "GND", "29": "MIPI_CSI_RX_CLK1P", "30": "MIPI_CSI_RX_CLK1N", "31": "GND",
+    "32": "MIPI_CSI_RX_D2P", "33": "MIPI_CSI_RX_D2N", "34": "GND", "35": "MIPI_CSI_RX_D3P", "36": "MIPI_CSI_RX_D3N",
+    "37": "GND", "38": "5V", "39": "5V", "40": "5V"
+  },
+  "pinout_cam_module": {
+    "1": "NC", "2": "NC", "3": "PWDN", "4": "RST", "5": "SDA", "6": "SCL", "7": "GND", "8": "GND",
+    "9": "MIPI_RDN0", "10": "MIPI_RDP0", "11": "MIPI_RDN1", "12": "MIPI_RDP1", "13": "NC", "14": "NC", "15": "NC", "16": "NC",
+    "17": "GND", "18": "MIPI_RCN", "19": "MIPI_RCP", "20": "GND", "21": "MCLK", "22": "DVDD(1.8V)", "23": "DVDD(1.2V)", "24": "AVDD(2.8V)"
+  },
+  "pinout_dev_TP": {
+    "1": "VCC(3.3V)", "2": "INT(GPIO0_B5)", "3": "RST(GPIO0_B6)", "4": "SDA(I2C1)", "5": "SCL(I2C1)", "6": "GND"
+  },
+  "pinout_tp_module": {
+    "1": "RST", "2": "VDD", "3": "GND", "4": "INT", "5": "SDA", "6": "SCL"
+  },
+  "wires": [
+    {"net": "LCD_VDD",   "from": ["J_IN_DSI", 39], "to": ["J_OUT_LCD", [2, 3]]},
+    {"net": "LCD_RST",   "from": ["J_IN_DSI", 36], "to": ["J_OUT_LCD", 5]},
+    {"net": "LCD_D0_N",  "from": ["J_IN_DSI", 33], "to": ["J_OUT_LCD", 8]},
+    {"net": "LCD_D0_P",  "from": ["J_IN_DSI", 32], "to": ["J_OUT_LCD", 9]},
+    {"net": "LCD_D1_N",  "from": ["J_IN_DSI", 30], "to": ["J_OUT_LCD", 11]},
+    {"net": "LCD_D1_P",  "from": ["J_IN_DSI", 29], "to": ["J_OUT_LCD", 12]},
+    {"net": "LCD_CLK_N", "from": ["J_IN_DSI", 27], "to": ["J_OUT_LCD", 14]},
+    {"net": "LCD_CLK_P", "from": ["J_IN_DSI", 26], "to": ["J_OUT_LCD", 15]},
+    {"net": "LCD_D2_N",  "from": ["J_IN_DSI", 24], "to": ["J_OUT_LCD", 17]},
+    {"net": "LCD_D2_P",  "from": ["J_IN_DSI", 23], "to": ["J_OUT_LCD", 18]},
+    {"net": "LCD_D3_N",  "from": ["J_IN_DSI", 21], "to": ["J_OUT_LCD", 20]},
+    {"net": "LCD_D3_P",  "from": ["J_IN_DSI", 20], "to": ["J_OUT_LCD", 21]},
+    {"net": "LCD_PWM",   "from": ["J_IN_DSI", 14], "to": ["J_OUT_LCD", 27]},
+    {"net": "LCD_LEDK",  "from": ["J_IN_DSI", [9, 10]], "to": ["J_OUT_LCD", [31, 32]]},
+    {"net": "LCD_LEDA",  "from": ["J_IN_DSI", [1, 2]], "to": ["J_OUT_LCD", [39, 40]]},
+    {"net": "GND",       "from": ["J_IN_DSI", [11,16,19,22,25,28,31,34,37]], "to": ["J_OUT_LCD", [4,7,10,13,16,19,22,25,30]]},
+    {"net": "CAM_AVDD28",  "from": ["J_IN_CSI", 1],  "to": ["J_OUT_CAM", 24]},
+    {"net": "CAM_DVDD12",  "from": ["J_IN_CSI", 22], "to": ["J_OUT_CAM", 23]},
+    {"net": "CAM_IOVDD18", "from": ["J_IN_CSI", 19], "to": ["J_OUT_CAM", 22]},
+    {"net": "CAM_PWDN",    "from": ["J_IN_CSI", 3],  "to": ["J_OUT_CAM", 3]},
+    {"net": "CAM_RST",     "from": ["J_IN_CSI", 4],  "to": ["J_OUT_CAM", 4]},
+    {"net": "CAM_SCL",     "from": ["J_IN_CSI", 5],  "to": ["J_OUT_CAM", 6]},
+    {"net": "CAM_SDA",     "from": ["J_IN_CSI", 6],  "to": ["J_OUT_CAM", 5]},
+    {"net": "CAM_MCLK",    "from": ["J_IN_CSI", 8],  "to": ["J_OUT_CAM", 21]},
+    {"net": "CAM_D0_N",    "from": ["J_IN_CSI", 14], "to": ["J_OUT_CAM", 9]},
+    {"net": "CAM_D0_P",    "from": ["J_IN_CSI", 13], "to": ["J_OUT_CAM", 10]},
+    {"net": "CAM_D1_N",    "from": ["J_IN_CSI", 17], "to": ["J_OUT_CAM", 11]},
+    {"net": "CAM_D1_P",    "from": ["J_IN_CSI", 16], "to": ["J_OUT_CAM", 12]},
+    {"net": "CAM_CLK_N",   "from": ["J_IN_CSI", 11], "to": ["J_OUT_CAM", 18]},
+    {"net": "CAM_CLK_P",   "from": ["J_IN_CSI", 10], "to": ["J_OUT_CAM", 19]},
+    {"net": "GND",         "from": ["J_IN_CSI", [7,9,12,15,18,26,28,31,34,37]], "to": ["J_OUT_CAM", [7,8,17,20]]},
+    {"net": "TP_VDD", "from": ["J_IN_TP", 1], "to": ["J_OUT_TP", 2]},
+    {"net": "TP_INT", "from": ["J_IN_TP", 2], "to": ["J_OUT_TP", 4]},
+    {"net": "TP_RST", "from": ["J_IN_TP", 3], "to": ["J_OUT_TP", 1]},
+    {"net": "TP_SDA", "from": ["J_IN_TP", 4], "to": ["J_OUT_TP", 5]},
+    {"net": "TP_SCL", "from": ["J_IN_TP", 5], "to": ["J_OUT_TP", 6]},
+    {"net": "GND",    "from": ["J_IN_TP", 6], "to": ["J_OUT_TP", 3]}
+  ]
+}

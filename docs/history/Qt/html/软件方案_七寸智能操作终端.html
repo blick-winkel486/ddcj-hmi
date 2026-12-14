@@ -1,0 +1,348 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>七寸智能操作终端 · 软件方案（BSP 板级适配 + Qt 应用）</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;color:#1f2329;line-height:1.7;margin:0}
+.cover{background:linear-gradient(135deg,#1b3a5b,#2e6da4);color:#fff;padding:64px 56px;margin-bottom:0}
+.cover .kicker{letter-spacing:3px;opacity:.8;font-size:13px}
+.cover h1{font-size:32px;margin:12px 0 8px;border:none;color:#fff}
+.cover .sub{opacity:.9;font-size:15px}
+.cover .meta{opacity:.7;font-size:13px;margin-top:18px}
+.layout{display:flex;align-items:flex-start}
+.toc{position:sticky;top:0;width:250px;min-width:250px;height:100vh;overflow:auto;padding:28px 18px;background:#f6f8fa;border-right:1px solid #e6e9ed}
+.toc h4{font-size:12px;color:#8a94a6;letter-spacing:1px;margin:0 0 10px}
+.toc ul{list-style:none;margin:0;padding:0;font-size:13px}
+.toc li{margin:6px 0}
+.toc li.part{margin:14px 0 4px;font-weight:700;border-top:1px solid #e6e9ed;padding-top:10px}
+.toc li.part:first-child{border-top:none;padding-top:0}
+.toc a{color:#3a4558;text-decoration:none}
+.toc a:hover{color:#2e6da4}
+.content{flex:1;padding:40px 56px;max-width:1080px}
+h1{font-size:27px;border-bottom:3px solid #2e6da4;padding-bottom:10px;scroll-margin-top:16px}
+h2{font-size:21px;margin-top:42px;color:#1b3a5b;border-left:4px solid #2e6da4;padding-left:12px;scroll-margin-top:16px}
+h3{font-size:17px;margin-top:28px;color:#2e6da4}
+h4{font-size:15px;margin-top:20px;color:#2c3e50}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:13.5px}
+th,td{border:1px solid #dde3ea;padding:8px 11px;text-align:left;vertical-align:top}
+th{background:#eef3f8;font-weight:600;color:#1b3a5b}
+tr:nth-child(even) td{background:#fafbfc}
+pre.code{background:#1e2733;color:#d6e2f0;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.55;font-family:'SFMono-Regular',Consolas,monospace}
+blockquote{background:#fff8e6;border-left:4px solid #f0b400;padding:10px 16px;margin:14px 0;color:#6b5a18;font-size:14px}
+ul{margin:10px 0;padding-left:24px}
+li{margin:5px 0}
+p{margin:10px 0}
+code{background:#eef1f4;padding:1px 5px;border-radius:4px;font-size:13px;font-family:'SFMono-Regular',Consolas,monospace}
+strong{color:#1b3a5b}
+@media print{body{font-size:11px}.toc{display:none}.cover{page-break-after:always}.content{padding:0;max-width:none}h2{page-break-before:auto}}
+</style></head><body>
+<div class="cover"><div class="kicker">电卫士 · Qt 应用</div>
+<h1>七寸智能操作终端 · 软件方案（BSP 板级适配 + Qt 应用）</h1><div class="sub"></div>
+<div class="meta"></div></div>
+<div class="layout"><nav class="toc"><h4>目录</h4><ul><li><a href="#0一句话定位">0. 一句话定位</a></li><li><a href="#1屏幕怎么来产品与硬件背景">1. 屏幕怎么来：产品与硬件背景</a></li><li><a href="#2软件总体架构">2. 软件总体架构</a></li><li><a href="#3BSP板级软件设计与驱动规划">3. BSP 板级软件设计与驱动规划</a></li><li><a href="#4启动流程">4. 启动流程</a></li><li><a href="#5界面怎么设计">5. 界面怎么设计</a></li><li><a href="#6界面的数据和流动">6. 界面的数据和流动</a></li><li><a href="#7操作怎么下发控制闭环">7. 操作怎么下发（控制闭环）</a></li><li><a href="#8页面切换">8. 页面切换</a></li><li><a href="#9后台子系统后台调用模型">9. 后台子系统（后台调用模型）</a></li><li><a href="#10工程化与可移植性">10. 工程化与可移植性</a></li><li><a href="#11模块依赖与交付物">11. 模块依赖与交付物</a></li><li><a href="#12给评审的要点总结30秒能讲清">12. 给评审的要点总结（30 秒能讲清）</a></li></ul></nav>
+<div class="content"><h1 id="七寸智能操作终端软件方案BSP板级适配Qt应用">七寸智能操作终端 · 软件方案（BSP 板级适配 + Qt 应用）</h1>
+<blockquote>适用对象：评审 / 老板</blockquote>
+<blockquote>文档性质：七寸智能操作终端的<strong>完整软件设计方案</strong>，覆盖两层：</blockquote>
+<blockquote>- <strong>底层 BSP</strong>（第三章）：核心板 + 自画底板的设备树设计、内核配置、外设驱动适配、rootfs 定制与烧录体系；</blockquote>
+<blockquote>- <strong>上层应用</strong>（第四~十二章）：基于 Qt 5.15.2 + QML 的七寸触摸屏智能操作终端软件（目标平台 RK3568）。</blockquote>
+<blockquote>本文档把&quot;软件应该怎么设计、为什么这么设计、底层驱动如何适配&quot;讲透，作为对外汇报与研发实施的依据。</blockquote>
+<p>---</p>
+<h2 id="0一句话定位">0. 一句话定位</h2>
+<p>用一块 <strong>Linux 显控板（RK3568）</strong> 替代原鑫通态组态屏，插在现有 <strong>GD32 主板</strong>上，屏侧作为 <strong>Modbus-RTU 主站</strong>与主板通信；主板固件<strong>不改</strong>，屏上所有数据来源与下发目标<strong>只认点表</strong>。软件分两层：<strong>底层是我方基于 RK SDK 自己做的板级 BSP（设备树重写 + 外设驱动适配 + 定制 rootfs）</strong>，上层是 <strong>Qt 5.15.2 + QML 声明式前端 + C++ 业务后端</strong>。目标平台 2 GB RAM，因此刻意把&quot;重活&quot;全压在 C++，QML 只做绑定显示。</p>
+<p>---</p>
+<h2 id="1屏幕怎么来产品与硬件背景">1. 屏幕怎么来：产品与硬件背景</h2>
+<h3 id="11产品是什么">1.1 产品是什么</h3>
+<ul><li>装在 10/35 kV <strong>开关柜面板</strong>上的「七寸触摸屏智能操作终端」，做带电闭锁、温湿度、无线测温、局放、视频、语音、人脸授权。</li><li>对外形态约束：面板开孔 220×165、外形 238×185×60、七寸屏、32 端子同序。</li></ul>
+<h3 id="12核心改造命题为什么是Linux板">1.2 核心改造命题（为什么是 Linux 板）</h3>
+<ul><li>原方案：<strong>鑫通态组态屏</strong>，解不了视频——两路摄像头只能&quot;透传&quot;，竞品主板有 Linux A 核所以能显示。</li><li>现方案：用 Linux 显控板替代组态屏，<strong>主板固件不动</strong>，板间用 RS485 走 Modbus-RTU 主站。</li><li>关键边界：<strong>视频不走 GD32</strong>。摄像头是 IPC，挂交换机；GD32 只是邻居，不解码。</li></ul>
+<h3 id="13硬件平台">1.3 硬件平台</h3>
+<table><tr><th>项</th><th>事实</th></tr><tr><td>核心板</td><td>定昌 DC-COY568B / DC-YM568-V02：RK3568 / 60×60×4 mm / 232 脚邮票孔回流焊 / <strong>2 GB + 16 GB</strong> / NPU 1 TOPS</td></tr><tr><td>屏幕</td><td>美鑫视界 MX070WS115-A0，7″ <strong>1024×600</strong>，MIPI-DSI 4-lane + 电容触控 GT911（屏与核心板不同厂）</td></tr><tr><td>底板</td><td>自画底板（我方只出原理图，PCB 委托外部）；供电 <strong>12 V</strong>（<code>+12V_IN</code>）</td></tr><tr><td>屏↔主板接口</td><td>一个 8P 连接器：+12V / GND / LCD_485± / P4 MDI 两对（100M）</td></tr><tr><td>网口</td><td>对外只一路 100M：主板 MDI → 本板 PHY(RTL8211FSI) → RGMII → 核心板 GMAC0</td></tr><tr><td>USB</td><td>JUSB1（U 盘导出）/ JUSB2（Type-C 烧录调试），各管一件事、不可复用</td></tr><tr><td>温度跨度</td><td>−20 ~ +50℃（产品温宽）</td></tr></table>
+<h3 id="14软件栈选型与运行环境">1.4 软件栈选型与运行环境</h3>
+<ul><li><strong>Qt 5.15.2 + QML（前端）/ C++17（后端）</strong>；<code>qmake</code> 构建，<code>TARGET=ddcj_terminal</code>。</li><li>目标平台：<strong>Debian 11 + eglfs + GPU 渲染</strong>（无 X11/Wayland，直接写帧缓冲）。</li><li>开发期：PC/WSL 上 Qt Creator 直接打开 <code>qt-app.pro</code> 即可编译运行（竖屏 600×1024 窗口）。交叉编译用板子 SDK 里的 aarch64 qmake 替换本机 qmake 即可。</li><li><strong>2 GB RAM 约束</strong>是架构第一性约束：UI 全 QML（声明式、动画、几乎无 JS），重活全 C++，后台轮询全在主线程事件循环里用定时器错峰，AI 推理单独搬线程。</li></ul>
+<h3 id="15软件与硬件的契约点表">1.5 软件与硬件的契约：点表</h3>
+<ul><li>主板固件不改 → 屏侧能拿到的数据和下发目标<strong>全部写在点表</strong>（<code>point_table.h</code>，依据 V1.1）。</li><li>配置区 <code>0x0000~0x003B</code>、信息区 <code>0x0100~0x0132</code>、记录区 <code>0x0200</code>（告警，161 字）+ <code>0x0D00</code>（操作，141 字）。</li><li>这条契约决定了软件&quot;只做映射、不做臆测&quot;：解析层只按点表地址搬数，没有寄存器就明确标&quot;无源/未实现&quot;，绝不拿随机数冒充。</li></ul>
+<p>---</p>
+<h2 id="2软件总体架构">2. 软件总体架构</h2>
+<h3 id="21分层应用层底层BSP">2.1 分层（应用层 + 底层 BSP）</h3>
+<pre class="code">
+graph TB
+    subgraph UI[&quot;UI 层（QML · 只绑定显示）&quot;]
+        P[14 个页面 + 组件 + 弹层]
+    end
+    subgraph BIZ[&quot;业务层（C++ · 重活都在这里）&quot;]
+        AC[AppCore 应用核心 / 装配 + 信号中转]
+        SBM[SwitchBoardModel 开关柜状态 / 下发闭环]
+        SSM[SubsystemModel 局放/环境/视频/人脸/文件门面]
+        MM[ModbusManager 区块轮询/拆帧状态机]
+        IM[InferenceManager AI 推理调度]
+        HS[HistoryStore 温度库]
+        AL[AuditLog 审计库]
+    end
+    subgraph SYS[&quot;系统服务（进程 / 线程 / 库）&quot;]
+        MC[ModbusClient TCP/RTU 传输+队列+超时]
+        VV[VideoView GStreamer→QImage 自绘]
+        AI[InferenceTask RKNN YuNet/SFace]
+        GST[gst-launch 子进程 录像]
+    end
+    subgraph BSP[&quot;底层 BSP（第三章 · 我方板级适配）&quot;]
+        DTS[设备树 ztl-YM568-linux.dts 重写]
+        KDRV[内核驱动适配: GT911/GC2053/RTL8211/pwm-backlight/panel-simple/ttyS1]
+        ROOTFS[定制 rootfs: Qt 库 + QML 模块 + 应用 + 模型 + systemd]
+        HW[硬件: 七寸屏/触摸/摄像头/网口/背光/RS485/USB]
+    end
+    P -- &quot;Q_PROPERTY 声明式绑定&quot; --&gt; BIZ
+    AC --&gt; SBM &amp; SSM &amp; MM &amp; IM &amp; HS &amp; AL
+    MM --&gt; MC
+    IM --&gt; AI
+    VV --&gt; GST
+    SYS -.-&gt;|GStreamer/V4L2/RKNN/sysfs/ttyS1/input 设备节点| KDRV
+    KDRV --&gt; DTS --&gt; ROOTFS --&gt; HW
+</pre>
+<h3 id="22应用层模块清单每个cpph负责什么">2.2 应用层模块清单（每个 cpp/h 负责什么）</h3>
+<table><tr><th>模块</th><th>文件</th><th>职责</th></tr><tr><td>应用核心</td><td><code>app_core.*</code></td><td>装配所有子模块、<code>setContextProperty</code> 暴露给 QML、<code>startAll</code> 启动定时器群、整机自检、认证执行、审计/导出/保留策略</td></tr><tr><td>状态模型</td><td><code>switchboard_model.*</code></td><td>开关柜实时状态、一次图派生、<strong>下发闭环</strong>（发帧→回执→回读→审计）、Mock 造数</td></tr><tr><td>子系统门面</td><td><code>subsystem_model.*</code></td><td>局放/环境/视频/人脸/文件/设置属性的统一出口，内部拆 RecordStore/MediaStore/FaceService</td></tr><tr><td>通信管理</td><td><code>modbus_manager.*</code></td><td>区块轮询（信息/配置/记录）、拆帧状态机、断链计数、记录区双段读取、诊断</td></tr><tr><td>通信传输</td><td><code>modbusclient.*</code></td><td>请求队列、超时、异常码解析、串行化；下挂 TCP / RTU 两个可插拔传输</td></tr><tr><td>寄存器解析</td><td><code>info_parse.*</code></td><td><strong>纯函数</strong>：寄存器快照 → 物理量（开入/告警/继电器/温湿度/局放/弧光/烟感/时钟）</td></tr><tr><td>点表常量</td><td><code>point_table.h</code></td><td>全部寄存器地址 / 线圈号 / 功能码口径（软件与硬件的唯一契约）</td></tr><tr><td>AI 调度</td><td><code>inference_manager.*</code> + <code>aivision.*</code></td><td>取帧优先级、后台推理线程、1:N 比对回调、人脸实时画面 provider</td></tr><tr><td>视频渲染</td><td><code>videoview.*</code></td><td><code>QQuickPaintedItem</code> + GStreamer appsink → QImage → QPainter 自绘</td></tr><tr><td>记录存储</td><td><code>record_store.*</code> + <code>eventdecode.*</code></td><td>事件/操作列表 + 原始块 + 按 JSON 布局解析记录区</td></tr><tr><td>媒体存储</td><td><code>media_store.*</code></td><td>视频/录像/文件 + 配额裁剪（12 段 / 6 GB）</td></tr><tr><td>人脸库</td><td><code>face_service.*</code> + <code>facestore.*</code></td><td>SQLite 人脸库 + 1:N 检索</td></tr><tr><td>温度库</td><td><code>history_store.*</code></td><td>屏侧自建温度历史（点表无历史寄存器）：raw/minute/day/month 分层</td></tr><tr><td>审计库</td><td><code>auditlog.*</code></td><td>操作审计（独立 db，时间+体积双闸，不暴露明文密码）</td></tr><tr><td>聚合头</td><td><code>backend.h</code></td><td>把上面的头文件聚合，QML 只看到一个 <code>AppCore</code></td></tr></table>
+<blockquote>底层 BSP（设备树 / 内核驱动适配 / rootfs 定制）不在上表，单独在 <strong>第三章</strong> 讲——它是应用层之下、由我方基于 RK 原厂 SDK 自己做的板级适配。</blockquote>
+<h3 id="23进程与线程模型">2.3 进程与线程模型</h3>
+<ul><li><strong>主线程</strong>：唯一 <code>QGuiApplication</code> 事件循环。所有 QML、模型、<code>QTimer</code> 轮询、Modbus 回执、SQLite 访问都在这里（SQLite 连接归属主线程）。</li><li><strong><code>ai-infer</code> 线程</strong>：<code>InferenceTask</code> 跑独立线程，后台做 YuNet+SFace 推理；主线程取帧（内存拷贝）→ <code>requestProcess</code> → <code>done</code> 回主线程。</li><li><strong><code>gst-launch</code> 子进程</strong>：录像不走库内 API，而是 <code>QProcess</code> 拉外部 GStreamer 进程，收尾必须 SIGINT 等 EOS 写 moov，绝不 kill。</li><li>设计红线：<strong>任何一轮推理/录像都不能按住主线程事件循环</strong>，否则 Modbus 超时、界面&quot;通信中断&quot;。</li></ul>
+<h3 id="24驱动方式信号槽声明式绑定">2.4 驱动方式：信号/槽 + 声明式绑定</h3>
+<ul><li>C++ 改状态 → <code>emit xxxChanged()</code> → QML 里 <code>AppCore.model.deviceStatus.comm</code> 这类绑定<strong>自动刷新</strong>，页面零命令式刷屏代码。</li><li>页面发操作 → 调 <code>AppCore</code> 上的槽 / 信号 → 业务层处理 → 回执通过 <code>controlFeedback</code> 信号弹提示条。</li></ul>
+<p>---</p>
+<h2 id="3BSP板级软件设计与驱动规划">3. BSP 板级软件设计与驱动规划</h2>
+<blockquote>本章定义底层软件的设计方案。产品采用「RK3568 核心板 + 我方自画底板」的硬件形态，原厂 SDK 提供的是通用 EVB 板级软件，与我们的底板外设（七寸屏、电容触摸、双路摄像头、千兆 PHY、两级背光、RS485、USB）完全不匹配。<strong>因此底层软件由我方基于 RK 原厂 SDK 全量自研</strong>：完成设备树板级设计、各外设驱动适配、内核配置，以及镜像打包与烧录体系——最终交付一颗烧录即出厂的 <code>update.img</code>。</blockquote>
+<h3 id="31底层软件架构与交付目标">3.1 底层软件架构与交付目标</h3>
+<ul><li>镜像由我方用 SDK 自行打包（非采购现成系统），基准 SDK：<code>rk356x-linux-20260613</code>，内核 5.10.226。</li><li>全部板级设计与改动集中在 <code>bsp/</code> 目录，SDK 重装 / 换机器时 <code>scripts/apply.sh</code> <strong>一键还原</strong>：</li></ul>
+<p>  | 路径 | 对应 SDK 位置 | 作用 |</p>
+<p>  |---|---|---|</p>
+<p>  | <code>dts/ztl-YM568-linux.dts</code> | <code>kernel/arch/arm64/boot/dts/rockchip/</code> | <strong>板级设备树主文件</strong>：触摸 / 摄像头 / 屏 / IO 域 / 网口全部板级设计 |</p>
+<p>  | <code>dts/panel-mx070ws115-a0.dtsi</code> | 同目录（<code>#include</code>） | <strong>屏的 panel 节点</strong>：屏厂初始化序列 → 内核 panel 驱动适配 + 时序 + DSI 链路 |</p>
+<p>  | <code>configs/ztl_YM568_linux_defconfig</code> | <code>kernel/arch/arm64/configs/</code> | 内核配置（使能 <code>CONFIG_VIDEO_GC2053=y</code> 等板级所需驱动） |</p>
+<p>  | <code>scripts/mk-rootfs.sh</code> | <code>device/rockchip/common/scripts/</code> | 构建环境适配（有现成 <code>linaro-rootfs.img</code> 时跳过 debian 检查） |</p>
+<p>  | <code>scripts/make-custom-rootfs.py</code> | — | <strong>自研 rootfs 固化工具</strong>：把应用 / 库 / 模型 / 服务写进 ext4 镜像 |</p>
+<p>  | <code>scripts/apply.sh</code> | — | 一键把板级改动部署回 SDK 并触发全量打包 |</p>
+<h4 id="311端到端设计链路从硬件约束到Qt界面">3.1.1 端到端设计链路：从硬件约束到 Qt 界面</h4>
+<blockquote>底层软件不是孤立写驱动，而是一条贯穿「硬件 → 设备树 → 驱动 → 接口 → 应用」的设计链路。本章各节即这条链路的展开：从硬件约束出发，逐层定义设备树设计、驱动适配、接口抽象与镜像交付，最终落到 Qt 应用接入。</blockquote>
+<p>设计演进自起点到终点：</p>
+<pre class="code">
+flowchart TD
+    H[硬件原理图 / 点表&lt;br/&gt;软硬件唯一契约] --&gt; DTS[① 设备树板级设计&lt;br/&gt;覆盖式适配 · 逐外设规划引脚/时序/电源域]
+    DTS --&gt; DRV[② 驱动适配 + 接口抽象&lt;br/&gt;驱动加载后向 Linux 暴露标准接口]
+    DRV --&gt; IMG[③ 镜像打包与烧录&lt;br/&gt;rootfs 固化 + systemd 自启 + update.img]
+    IMG --&gt; QT[④ Qt 应用接入&lt;br/&gt;QML 绑定 / 文件 IO / 库调用]
+    QT --&gt; UI[QML 界面只做绑定显示]
+</pre>
+<ul><li><strong>起点（硬件约束）</strong>：产品是「核心板 + 自画底板」，外设全部自设计，原厂 SDK 的通用 EVB 设备树与底板不匹配 → 必须自研板级软件（决定 §3.3~§3.5）。</li><li><strong>中间（接口抽象）</strong>：驱动适配的目的不只是「能跑」，而是把硬件能力抽象为 Linux 标准接口（input / netdev / <code>/dev/ttyS1</code> / V4L2-Media / sysfs / NPU），让上层应用与具体硬件解耦（决定 §3.5 的「暴露接口」栏 + §3.8）。</li><li><strong>终点（应用接入）</strong>：Qt 应用通过声明式绑定与标准接口接入，业务逻辑不碰底层（第二~十二章）。</li></ul>
+<h3 id="32方法论覆盖式板级适配不碰公共dtsi">3.2 方法论：覆盖式板级适配（不碰公共 dtsi）</h3>
+<ul><li><strong>原则</strong>：RK 公共 dtsi（<code>rk3568-evb1-ddr4-v10.dtsi</code>、<code>rk3568-pinctrl.dtsi</code>、<code>rk3568-linux.dtsi</code> 等）保持原样，<strong>所有板级差异只写在 <code>ztl-YM568-linux.dts</code> 的覆盖块里</strong>（节点名沿用 EVB 的标签，DT 属性是&quot;整体替换&quot;不是&quot;追加&quot;）。</li><li><strong>为什么这么做</strong>：升级 SDK 时冲突面最小——公共 dtsi 一升级，我们的覆盖块几乎不受影响；如果直接改公共 dtsi，每次 SDK 升级都要手工 merge，极易丢改动。</li><li>屏单独一个 <code>panel-mx070ws115-a0.dtsi</code> 由主 dts <code>#include</code>，屏厂改 init code 只动这个文件。</li></ul>
+<h3 id="33板级设备树规划设计外设设计要点">3.3 板级设备树规划设计（外设 → 设计要点）</h3>
+<p>本板按原理图（180 件 / 302 网络）规划引脚映射，<strong>每个外设都标注核心板脚号</strong>，脚号↔GPIO 取自核心板引脚定义表与原理图。覆盖块分十二节：</p>
+<table><tr><th>外设</th><th>EVB 默认</th><th>本板设计</th><th>关键设计要点</th></tr><tr><td>显示</td><td>DSI0 / 双背光</td><td><strong>DSI1</strong>（核心板 165~174 = MIPI_DSI_TX1）</td><td>屏走 DSI1 而非 DSI0；关闭 EVB 双背光节点（避免抢占 pwm4 通道）</td></tr><tr><td>屏 panel</td><td>EVB 自带面板节点</td><td><strong>覆盖 <code>&amp;dsi1_panel</code></strong></td><td>屏厂初始化序列适配为 24 条 <code>panel-init-sequence</code>（296 字节 payload）；reset GPIO4_C6</td></tr><tr><td>背光</td><td>pwm4 + pwm5</td><td><strong>pwm-backlight 单节点统管通断+亮度</strong></td><td>EN=152(GPIO3_A5)、PWM4=93(GPIO0_C3)；PWM 周期设计为 1 kHz（规避低亮发灰，附时序计算）</td></tr><tr><td>以太网</td><td>GMAC0 PHY@0</td><td><strong>GMAC0 PHY@1</strong>（地址绑带 1/0/0）</td><td><code>phy-mode = &quot;rgmii-rxid&quot;</code>（按硬件 RXDLY 设计，关闭 MAC RX delay）；<code>clock_in_out=input</code>；复位 GPIO2_D3</td></tr><tr><td>触摸</td><td>GT9XX @ i2c1</td><td><strong>GT9XX @ i2c5</strong>（157/158 SCL/SDA）</td><td>RST=136(GPIO4_C2)、INT=142(GPIO3_D4)；设计 <code>gt9xx_int_rst</code> pinctrl 上拉约束；关闭 EVB 同总线加速度计</td></tr><tr><td>摄像头</td><td>ov5695 / os04a10 / gc8034</td><td><strong>GC2053 @ i2c2</strong>（2-lane CSI）</td><td>复用 gc8034 的 pinctrl/clocks；PWDN=103/RST=104/MCLK=108；关闭 ov5695/os04a10；i2c 100 kHz 容错</td></tr><tr><td>RS485</td><td>spk_con/rs485_en</td><td><strong>UART4_M1</strong>（150/151），方向硬件自动翻</td><td>不占 GPIO；预留 202(GPIO0_B7) 软件干预点（默认 NC）</td></tr><tr><td>USB</td><td>USB2_HOST2</td><td><strong>U 盘规划到 USB3_HOST1</strong>（231/232）</td><td>使能 <code>&amp;usbhost30</code>+<code>&amp;usbhost_dwc3</code>+<code>&amp;combphy1_usq</code>；Type-C = USB3_OTG0（225/226）烧录</td></tr><tr><td>冗余外设</td><td>—</td><td>HDMI/eDP/DSI0/PCIe/SATA/SD/sdmmc2/WiFi/BT/CAN/UART3/5/8/I2C3/I2C4/音频</td><td>对应信号在底板为空网络，统一 <code>status=&quot;disabled&quot;</code>，精简启动、避免无关设备 probe</td></tr><tr><td>CPU 供电</td><td>RK8600@0x40</td><td><strong>TCS4525@0x1c</strong>（核心板换料）</td><td>删除 rk8600 节点、新增 tcs4525，沿用已验证的供电覆盖</td></tr><tr><td>电源域</td><td>—</td><td><strong>vccio4=1.8V / vccio5=3.3V / vccio6=1.8V</strong></td><td>按引脚表精确规划：GMAC 全组 1.8V、RSTN 域 3.3V，保证 PHY 复位与 MDIO 时序正确</td></tr><tr><td>引脚复用</td><td>—</td><td><code>&amp;pinctrl</code> 设计 <code>gt9xx_int_rst</code></td><td>INT/RST 配 <code>pcfg_pull_up</code>，保证 I2C 地址稳定为 0x5D</td></tr></table>
+<h3 id="34各外设驱动适配方案">3.4 各外设驱动适配方案</h3>
+<blockquote>RK3568 的外设驱动（显示 / 网络 / 串口 / 摄像头 / I2C 触摸）内核主线已有成熟实现，底层软件方案的核心是为我方底板<strong>设计与之匹配的驱动适配与设备树节点</strong>，并把硬件能力<strong>抽象为标准 Linux 接口暴露给 Qt 应用</strong>。以下逐项说明设计与对外接口。</blockquote>
+<h4 id="341显示与背光DSI1panel-simplepwm-backlight">3.4.1 显示与背光（DSI1 + panel-simple + pwm-backlight）</h4>
+<ul><li><strong>驱动选型</strong>：内核 <code>panel-simple</code>（MIPI DSI 通用面板驱动）+ <code>pwm-backlight</code>（PWM 背光驱动），无需自研驱动，做的是板级适配。</li><li><strong>设计要点</strong>：屏厂初始化序列适配为 24 条 <code>panel-init-sequence</code>（296 字节 payload）；屏接核心板 MIPI_DSI_TX1（165~174）→ 走 <strong>DSI1</strong>；reset GPIO4_C6；时序 1024×600@60，DSI 位率 ≈313.7 Mbps/lane（落规格中段）。背光为两级（MT3608 12V→18.6V + PT4115 恒流），由 <code>pwm-backlight</code> 单节点统管通断（GPIO3_A5）与亮度（PWM4 GPIO0_C3）；PWM 周期设计为 1 kHz（规避低亮段发灰，附时序计算）。</li><li><strong>暴露接口</strong>：eglfs 直接写帧缓冲 + GPU 渲染；背光经 <code>/sys/class/backlight/backlight-bl/brightness</code> 暴露给应用做亮度 / 延时控制。</li></ul>
+<h4 id="342触摸GT911goodix-ts">3.4.2 触摸（GT911，goodix-ts）</h4>
+<ul><li><strong>驱动选型</strong>：内核 <code>CONFIG_TOUCHSCREEN_GT9XX</code>。</li><li><strong>设计要点</strong>：<code>compatible = &quot;goodix,gt9xx&quot;</code>，属性 <code>reset-gpio</code> / <code>touch-gpio</code>；总线规划到 i2c5（157/158），RST GPIO4_C2、INT GPIO3_D4；为 INT/RST 设计 <code>gt9xx_int_rst</code> pinctrl 上拉约束，保证 I2C 地址稳定为 0x5D；关闭 EVB 同总线上的加速度计，避免无关设备 probe。</li><li><strong>暴露接口</strong>：goodix-ts 注册 input 子系统 → Qt eglfs 直接消费 <code>/dev/input/event*</code>，QML <code>MouseArea</code> 透明可用，无需额外代码。</li></ul>
+<h4 id="343以太网RTL8211FSIRKGMAC">3.4.3 以太网（RTL8211FSI，RK GMAC）</h4>
+<ul><li><strong>驱动选型</strong>：内核 RK GMAC 框架 + RTL8211FSI PHY。</li><li><strong>设计要点</strong>：<code>phy-mode = &quot;rgmii-rxid&quot;</code>（按硬件 RXDLY 设计，关闭 MAC RX delay，规避双延时丢包）；<code>clock_in_out = &quot;input&quot;</code>（PHY 自带 25 MHz 晶振）；PHY 地址按绑带设计为 0x1；复位 GPIO2_D3 配合外部 R/C 设计复位时序；电源域按引脚表精确规划（vccio4=1.8V / vccio5=3.3V）。</li><li><strong>暴露接口</strong>：标准 netdev，应用层走 TCP / Modbus。</li></ul>
+<h4 id="344RS485UART4_M1SP3485">3.4.4 RS485（UART4_M1，SP3485）</h4>
+<ul><li><strong>驱动选型</strong>：内核 16550 串口驱动，设备节点 <code>/dev/ttyS1</code>。</li><li><strong>设计要点</strong>：方向由硬件（S8050）自动翻转，不占 GPIO，可靠性优于软件控制；预留 GPIO 软件干预点作扩展。</li><li><strong>暴露接口</strong>：应用层 Modbus RTU 经 <code>/dev/ttyS1</code> + <code>ioctl(TIOCSRS485)</code> 自管半双工翻向（见第六章）。不依赖 QtSerialPort。</li></ul>
+<h4 id="345摄像头GC2053V4L2rkcifcsi2-dphy">3.4.5 摄像头（GC2053，V4L2 + rkcif + csi2-dphy）</h4>
+<ul><li><strong>驱动选型</strong>：内核 <code>CONFIG_VIDEO_GC2053=y</code>，V4L2 框架 + <code>rkcif</code> ISP 桥 + <code>csi2-dphy</code>。</li><li><strong>设计要点</strong>：复用 gc8034 节点的 pinctrl/clocks（同为 I2C 地址 0x37），只换 <code>compatible</code> 与端点；2-lane MIPI CSI（<code>data-lanes = &lt;1 2&gt;</code>）；i2c2 接口，PWDN/RST/MCLK 按底板引脚规划；i2c 100 kHz 容错；关闭 ov5695/os04a10 避免资源冲突。</li><li><strong>暴露接口</strong>：V4L2-Media 框架，供 GStreamer 与 AI 推理管线采集。</li></ul>
+<h4 id="346USBU盘USB3_HOST1Type-COTG0">3.4.6 USB（U 盘 USB3_HOST1 + Type-C OTG0）</h4>
+<ul><li><strong>设计要点</strong>：U 盘口规划到 USB3_HOST1（231/232），使能 <code>&amp;usbhost30</code>+<code>&amp;usbhost_dwc3</code>+<code>&amp;combphy1_usq</code>；Type-C = USB3_OTG0（225/226）作为烧录与 OTG 通道。烧录通道固定映射到 OTG0（芯片内部约束，不可改动）。</li><li><strong>暴露接口</strong>：U 盘经 udev 自动挂载，供文件管理导出。</li></ul>
+<h4 id="347冗余外设与CPU供电">3.4.7 冗余外设与 CPU 供电</h4>
+<ul><li>对底板上无器件的信号（HDMI/eDP/DSI0/PCIe/SATA/SD/WiFi/BT/CAN/多余串口/I2C/音频）在设备树中统一禁用，精简启动、避免无关设备 probe。</li><li>CPU 供电按核心板换料设计为 <code>TCS4525@0x1c</code>（覆盖 EVB 的 RK8600）。</li><li>按键 / ADC：SW1 系统复位、SW2 经 SARADC 通道 0 接 RECOVERY 进 MASKROM；内核侧保留 EVB 的 adc-keys。</li></ul>
+<h3 id="35内核配置与构建策略">3.5 内核配置与构建策略</h3>
+<ul><li><strong>defconfig 增量</strong>：<code>configs/ztl_YM568_linux_defconfig</code> 在 RK 默认基础上使能板级所需驱动（如 <code>CONFIG_VIDEO_GC2053=y</code>）。</li><li><strong>交叉编译 dtb</strong>（内核 5.10.226，工具链 <code>gcc-arm-10.3-2021.07-aarch64-none-linux-gnu</code>）：</li></ul>
+<pre class="code">
+  make ARCH=arm64 CROSS_COMPILE=aarch64-none-linux-gnu- rockchip/ztl-YM568-linux.dtb
+</pre>
+<ul><li><strong>源码唯一存放</strong>：<code>bsp/dts/</code> 为设备树唯一源（git 管理），构建时同步到 SDK 内核树（注意换行符 CRLF→LF 转换）。</li><li><strong>构建验证</strong>：通过 dtb 反编译逐字段核对各节点按设计生效——i2c5/400kHz、mxc6655xa disabled、gt1x@5d、reset-gpio=GPIO4_C2/136、touch-gpio=GPIO3_D4/142、usbhost+combphy1_usq okay、backlight_bl okay、ethernet phy-mode=rgmii-rxid、i2c2/gc2053@37 okay（csi2-dphy graph 非双向为 RK 原厂 dts 常见现象，不影响出流）。<strong>⚠ 12-04 更正：<code>combphy1_usq</code> 应回 <code>disabled</code>、按单 PHY 配；当时 <code>okay</code> 只证明编译通过，不代表 U 盘可用。</strong></li></ul>
+<h3 id="36镜像打包与烧录体系自研交付流水线">3.6 镜像打包与烧录体系（自研交付流水线）</h3>
+<blockquote>板级软件的最终交付不是散落的 dtb 与文件，而是一颗<strong>烧录即出厂的 <code>update.img</code></strong>。为此我方搭建了完整的镜像构建流水线：从 rootfs 固化、应用与服务自启，到一键打包与烧录验证，全部脚本化、可复现。</blockquote>
+<ul><li><strong>rootfs 固化（让镜像烧完即用）</strong>：通用 Debian 出厂 rootfs 缺应用运行所需的一切，我们自研 <code>make-custom-rootfs.py</code>，把以下 8 类内容固化进镜像（缺一项即无法运行）：网络配置 / <code>libQt5Sql.so.5</code> / <code>libQt5QuickTemplates2</code> 等 Qt 库 / QML 运行模块（Controls/Layouts/Window/Templates）/ <code>libqsqlite.so</code> / <code>qt-app</code> + 三个 RKNN 模型 + systemd 单元 / <code>/etc/localtime</code> / <code>/etc/timezone</code>。</li><li><strong>自研镜像写入工具</strong>：<code>make-custom-rootfs.py</code> 基于 <code>debugfs</code> 直接修改 ext4（规避无 root 权限导致的 mount 限制），无需 root 权限即可把应用、库、模型、服务写进 rootfs 镜像。</li><li><strong>自启体系</strong>：<code>ddcj-hmi</code> systemd 单元上电自动拉起应用、QVncServer、审计库与模型，现场上电即进入终端界面，无需任何手工配置。</li><li><strong>一键打包</strong>：<code>scripts/apply.sh</code> 把 <code>bsp/</code> 全部板级改动部署回 SDK，再调用 <code>build.sh</code> 全量重建 <code>boot.img</code>（含我方 dtb）+ <code>rootfs</code> + 自启单元 → 输出 <code>update.img</code>。</li><li><strong>烧录即出厂</strong>：镜像烧录后满足六项就绪验收标准——网络自动获取地址、<code>ddcj-hmi</code> 自动 active、QVncServer 5900、审计库与三个模型齐全、摄像头识别、时区 CST。</li><li><strong>烧录通道</strong>：RK3568 进 maskrom/rockusb 固定映射到 USB3_OTG0（芯片内部约束，不可改动），烧录工具经 Type-C 烧录 <code>update.img</code>。</li></ul>
+<h3 id="37Qt应用如何接入底层接口设计链路终点">3.7 Qt 应用如何接入底层接口（设计链路终点）</h3>
+<p>底层驱动适配完成后，应用层通过标准 Linux 接口访问硬件，<strong>应用代码只写业务逻辑、不写底层驱动</strong>——这是 §3.1.1 设计链路「接口抽象 → 应用接入」的终点。下表给出每项硬件由底层驱动暴露的接口与 Qt 应用的接入方式：</p>
+<table><tr><th>硬件</th><th>底层驱动 / 设备节点</th><th>Qt 应用接入方式</th></tr><tr><td>触摸</td><td>goodix-ts → <code>/dev/input/event*</code></td><td>Qt eglfs 直接消费 input 事件，QML <code>MouseArea</code> 透明可用，无需任何驱动代码</td></tr><tr><td>背光</td><td>pwm-backlight → <code>/sys/class/backlight/backlight-bl/brightness</code></td><td>应用读 <code>0x0038</code> 背光延时本地计时、人体感应检出即唤醒</td></tr><tr><td>显示</td><td>DSI1 + eglfs</td><td>Qt 直接写帧缓冲、GPU 渲染，QML 声明的界面即所见</td></tr><tr><td>视频 / 摄像头</td><td>GStreamer（<code>rtspsrc</code>→<code>decodebin</code>→<code>mppvideodec</code> 硬解→appsink）/ V4L2-Media</td><td><code>VideoView</code> 自绘 + AI 推理管线采集（见第九章）</td></tr><tr><td>网口</td><td>标准 netdev</td><td>应用层 TCP / Modbus（开发期 host:port）</td></tr><tr><td>RS485 / Modbus</td><td><code>/dev/ttyS1</code> + <code>ioctl(TIOCSRS485)</code></td><td><code>ModbusClient</code> 主站驱动（见第六章）</td></tr><tr><td>AI</td><td>librknn → NPU</td><td><code>InferenceManager</code> 调度（见第九章）</td></tr><tr><td>U 盘导出</td><td>udev 自动挂载</td><td>文件管理页统一导出（见第十一章）</td></tr></table>
+<p>接入机制总结：<strong>QML 声明式绑定</strong>（显示 / 状态）、<strong>标准文件 IO</strong>（sysfs 背光）、<strong>库调用</strong>（GStreamer / RKNN / QtSql）、<strong>串口设备</strong>（ttyS1）。业务逻辑与具体硬件解耦——换屏、换摄像头型号只需改设备树与驱动配置，Qt 应用一行不用动。</p>
+<h3 id="38底层软件工作量与交付小结">3.8 底层软件工作量与交付小结</h3>
+<ul><li><strong>设备树板级设计</strong>：<code>ztl-YM568-linux.dts</code>（覆盖十二个外设区块的板级节点）+ <code>panel-mx070ws115-a0.dtsi</code>（屏厂初始化序列适配为 24 条命令、296 字节 payload）。</li><li><strong>内核配置 / 编译 / 打包流水线</strong>：defconfig 增量、交叉编译 dtb（5.10.226）、dtb 反编译逐字段核对、整套 <code>update.img</code> 一键打包。</li><li><strong>8 项外设驱动适配与接口抽象</strong>：显示(DSI1 选路 / PWM 亮度)、触摸(i2c5 + pinctrl 约束)、以太网(rgmii-rxid / PHY 地址 / 电源域)、RS485(硬件方向)、摄像头(2-lane CSI / 复用 pinctrl)、USB(combphy 使能)、关冗余外设、CPU 供电换料——每项都向 Qt 暴露标准接口。</li><li><strong>rootfs 固化 + systemd 自启 + 一键打包</strong>：自研 <code>make-custom-rootfs.py</code> 让镜像烧完即用。</li><li><strong>方法论</strong>：覆盖式设备树设计（不碰公共 dtsi）、源码 git 管理、SDK 一键还原、每处改动可反编译验证。</li></ul>
+<p>---</p>
+<h2 id="4启动流程">4. 启动流程</h2>
+<h3 id="41maincpp做了什么">4.1 <code>main.cpp</code> 做了什么</h3>
+<ul><li class='ol'>建 <code>QGuiApplication</code>；装 <code>ActivityFilter</code>（任意触摸/按键事件 → <code>notifyActivity()</code> 复位熄屏计时，避免 QML 顶层 MouseArea 与滚动抢事件）。</li><li class='ol'><strong>信号安全退出</strong>：<code>SIGTERM/SIGINT</code> 处理函数只置 <code>sig_atomic_t</code> 标志，<strong>不立即退出</strong>（否则 systemd stop 带走正在录的 gst 进程，mp4 缺 moov 打不开）；主线程 200 ms 轮询到标志再 <code>quit()</code>。</li><li class='ol'>注册 <code>VideoView</code>（QML 类型）；认证弹层实时画面用 <code>AiCameraView</code>（12-09 起，替代 <code>AiFrameProvider</code> / <code>image://aiface</code>）。</li><li class='ol'>把 <code>AppCore</code>、<code>Theme</code>（配色表）、<code>screenAvailW/H</code> 注入 QML 根上下文。</li><li class='ol'>加载 <code>main.qml</code>，再 <code>core.startAll()</code> 启动后台。</li></ul>
+<h3 id="42AppCore装配构造里newconnect">4.2 <code>AppCore</code> 装配（构造里 new + connect）</h3>
+<ul><li>new 出 <code>SwitchBoardModel / ModbusManager / InferenceManager / SubsystemModel / HistoryStore / AuditLog</code> 并互连：</li><li><code>ModbusManager::infoBlock/configBlock</code> → <code>SwitchBoardModel::applyInfoBlock/applyConfigBlock</code></li><li><code>ModbusManager::writeResult</code> → <code>SwitchBoardModel::onWriteResult</code>（下发回执）</li><li><code>SwitchBoardModel</code> 操作信号 → <code>SubsystemModel</code> 起录像 / 加事件 / 清列表</li><li><code>InferenceManager</code> 比对回调 → <code>SubsystemModel::matchFace</code>（1:N 回主线程查库）</li><li>审计库独立于历史测温库（<code>ddcj_audit.db</code> vs <code>ddcj_history.db</code>），每 6 小时自动裁。</li></ul>
+<h3 id="43startAll的定时器群">4.3 <code>startAll</code> 的定时器群</h3>
+<table><tr><th>周期</th><th>干什么</th><th>备注</th></tr><tr><td>1.5 s</td><td><code>SwitchBoardModel::tick()</code></td><td>Mock 模式造演示数据；真机模式下直接 return（数据由 applyInfoBlock 驱动）</td></tr><tr><td>500 ms</td><td>Modbus 信息区轮询（0x0100，51 字）</td><td>实时数据主通道</td></tr><tr><td>2 s</td><td>Modbus 配置区轮询（0x0000，60 字）</td><td>设置页真值</td></tr><tr><td>2 s</td><td>未连时重连</td><td>每 2 s 试一次</td></tr><tr><td>10 s</td><td>Modbus 记录区轮询（0x0200 / 0x0D00，各两帧）</td><td>告警/操作历史留痕</td></tr><tr><td>5 s</td><td>AI 例行检测一帧</td><td>错开 Modbus 2 s 轮询</td></tr><tr><td>1 s</td><td>温度历史采样进内存缓冲</td><td>整分钟一个事务批量落 SQLite，避免每秒 fsync 伤 eMMC</td></tr><tr><td>2 s</td><td>局放/环境刷新</td><td>真数据源读寄存器快照，Mock 才晃随机数</td></tr></table>
+<pre class="code">
+sequenceDiagram
+    participant OS as 系统/信号
+    participant App as main.cpp
+    participant Core as AppCore
+    participant MM as ModbusManager
+    participant QML as QML 页面
+    OS-&gt;&gt;App: 启动 Qt Creator/板子
+    App-&gt;&gt;Core: new + 互连信号
+    App-&gt;&gt;QML: load main.qml(注入Theme/AppCore)
+    App-&gt;&gt;Core: startAll()
+    Core-&gt;&gt;MM: start() 连接从站/启定时器
+    loop 各周期定时器
+        MM--&gt;&gt;Core: infoBlock/configBlock/recordBlock 信号
+        Core-&gt;&gt;QML: emit xxxChanged → 绑定自动刷新
+    end
+    OS-&gt;&gt;App: SIGTERM(仅置标志)
+    App-&gt;&gt;App: 200ms 轮询→quit() 收尾录像/SQLite
+</pre>
+<p>---</p>
+<h2 id="5界面怎么设计">5. 界面怎么设计</h2>
+<h3 id="51设计原则">5.1 设计原则</h3>
+<ul><li><strong>UI 只绑定显示，逻辑全在 C++</strong>。QML 里几乎没有业务逻辑，只有布局、动画、和 <code>AppCore.model.xxx</code> 的绑定。好处：同一份后端同时喂 Mock 和真机，QML 一行不用改。</li><li>逻辑分辨率 <strong>600×1024 竖屏</strong>（需求确认文档 §四）。窗口按可用区算一次尺寸后锁死（避免拖动触发 resize 风暴），画布用 <code>scale</code> 等比铺满。</li></ul>
+<h3 id="52视觉系统Theme配色集中管理">5.2 视觉系统：Theme 配色集中管理</h3>
+<ul><li>配色若散落在各页面硬编码，一旦需要调整就需全仓替换、极易出现不一致。因此方案设计为：</li><li>现在 <code>main.cpp</code> 注入一张 <code>Theme</code> 表（primary/headerBg/accent/danger/success/pageBg… + 字号/边距），QML 统一 <code>Theme.xxx</code>，&quot;同值改名&quot;视觉零变化。</li></ul>
+<h3 id="53页面清单14个">5.3 页面清单（14 个）</h3>
+<table><tr><th>入口</th><th>页面</th><th>文件</th></tr><tr><td>底部主 Tab（5）</td><td>一次图 / 装置状态 / 无线测温 / 环境监控 / 视频</td><td><code>PrimaryDiagram</code> / <code>DeviceStatus</code> / <code>TempMonitor</code> / <code>EnvMonitor</code> / <code>VideoPage</code></td></tr><tr><td>右侧功能菜单（动态）</td><td>局放监测 / 弧光保护* / 机械特性* / 事件记录 / 功能设置 / 人脸库 / 文件管理 / 运行自检</td><td><code>PartialDischarge</code> / <code>ArcProtect</code> / <code>MechChar</code> / <code>EventLog</code> / <code>ParamSettings</code> / <code>FaceLibrary</code> / <code>FileManager</code> / <code>SystemCheck</code></td></tr><tr><td>已移除</td><td>红外测温</td><td><code>Infrared</code>（点表无任何红外寄存器，菜单已移除）</td></tr></table>
+<blockquote><code>*</code> 弧光保护仅当接口2类型=弧光(1) 出现；机械特性仅当=机械特性(3) 出现（按主板 <code>0x0019</code> 动态显隐）。</blockquote>
+<h3 id="54复用组件">5.4 复用组件</h3>
+<ul><li><code>PageHeader</code>（页头）、<code>StatusDot</code>/<code>StatusPill</code>/<code>StatusBit</code>（状态点/药丸/位）四个通用组件，避免每页重写状态展示。</li><li><code>BottomNav</code>（底部 5 主 Tab）、<code>FaceAuthDialog</code>（人脸/密码认证弹层）。</li></ul>
+<p>---</p>
+<h2 id="6界面的数据和流动">6. 界面的数据和流动</h2>
+<h3 id="61数据从哪来">6.1 数据从哪来</h3>
+<ul><li><strong>唯一数据源 = GD32 主板（Modbus 从站 0x01，115200 8N1，LCD_485 通道）</strong>。屏侧是主站。</li><li>端点由环境变量 <code>DDCJ_MODBUS</code> 决定：<code>none/mock</code>（Mock）→ <code>rtu:/dev/ttyS1@115200</code>（真机 RTU）→ <code>host:port</code>（开发期 TCP）。<strong>当前实跑真 RS485</strong>。</li></ul>
+<h3 id="62通信层栈">6.2 通信层栈</h3>
+<pre class="code">
+flowchart LR
+    A[ModbusManager 区块轮询] --&gt;|读/写请求| B[ModbusClient 队列/超时/异常码]
+    B --&gt; C{RTU?}
+    C --&gt;|是| D[ModbusRtuTransport termios+ioctl TIOCSRS485 半双工翻向]
+    C --&gt;|否| E[ModbusTcpTransport MBAP]
+    D --&gt; F[GD32 主板 0x01]
+    E --&gt; F
+    F --&gt;|holdingRead/writeOk/writeFailed| B --&gt;|信号| A
+</pre>
+<ul><li><strong>可插拔传输</strong>：<code>ModbusClient</code> 管请求队列/超时/异常码/串行化；下挂 TCP 与 RTU。RTU 用 <code>termios</code> + <code>ioctl(TIOCSRS485)</code> 自管半双工翻向，<strong>不依赖 QtSerialPort</strong>；切帧用&quot;总线静默 3.5 字符&quot;（115200 下取保守 5 ms）。</li><li>协议只用 <code>0x03/0x06/0x05</code>，单帧 ≤125 字，记录区必须拆两帧。</li><li>响应超时默认 500 ms（<code>DDCJ_MODBUS_TIMEOUT</code>），可配——主板读 60 寄存器时应答会晚于 500 ms，写死会误判超时。</li></ul>
+<h3 id="63解析层独立成纯函数">6.3 解析层（独立成纯函数）</h3>
+<ul><li><code>info_parse::parseInfoBlock</code> 把寄存器快照 → 物理量（开入/告警/继电器/温湿度/局放/弧光/烟感/时钟）。<strong>独立的好处</strong>：点表改址只跑单测就能发现&quot;把 0x0107 读成湿度&quot;这类错，不用上真机碰运气。</li></ul>
+<h3 id="64模型层">6.4 模型层</h3>
+<ul><li><code>SwitchBoardModel</code>：<code>applyInfoBlock/applyConfigBlock</code> 写 <code>m_deviceStatus</code> / <code>m_control</code> / <code>m_primaryDiagram</code> 等 Q_PROPERTY。</li><li><code>SubsystemModel</code>：局放/环境/事件/视频/人脸/文件/设置的门面；记录区（<code>applyRecordBlock</code>）点表<strong>只给了结构没给字段排布</strong>（缺口 Q7），字段解释走 JSON 布局文件，没配就只显示原始字。</li></ul>
+<h3 id="65到界面的最后一跳声明式绑定">6.5 到界面的最后一跳：声明式绑定</h3>
+<pre class="code">
+flowchart TD
+    MB[GD32 主板] --&gt;|RS485 Modbus| MM[ModbusManager]
+    MM --&gt;|infoBlock 信号| SBM[SwitchBoardModel.applyInfoBlock]
+    SBM --&gt;|parseInfoBlock| PARSE[info_parse 纯函数]
+    PARSE --&gt;|写 Q_PROPERTY| PROP[(deviceStatus/tempPoints/...)]
+    PROP --&gt;|声明式绑定| QML[QML 页面自动刷新]
+</pre>
+<ul><li>典型绑定：<code>commLabel.text: AppCore.model.deviceStatus.comm === false ? &quot;通信:中断&quot; : &quot;通信:正常&quot;</code>，断连自动变红、恢复自动变回，<strong>不写命令式刷新代码</strong>。</li></ul>
+<h3 id="66轮询策略为什么这么分频">6.6 轮询策略（为什么这么分频）</h3>
+<ul><li>信息区 500 ms（实时主通道）、配置区 2 s（设置页真值，变化慢）、记录区 10 s（历史留痕，不紧迫，每 500 ms 读 161 字会把总线占满）。</li><li>断链判据：连续 3 次失败才判&quot;通信中断&quot;并置灰内容区、禁用操作；记录区读不到<strong>不计入断链</strong>（主板可能没实现该区，见 Q7/Q11）。</li></ul>
+<p>---</p>
+<h2 id="7操作怎么下发控制闭环">7. 操作怎么下发（控制闭环）</h2>
+<h3 id="71高风险操作统一走认证">7.1 高风险操作统一走认证</h3>
+<ul><li>页面调 <code>AppCore.requestFaceAuth(操作名, 动作码)</code> → <code>main.qml</code> 弹 <code>FaceAuthDialog</code> → 人脸 1:N 或操作密码（<code>0x0039 ADMIN_CODE</code>）兜底 → <code>AppCore.executeAuth(动作码)</code> → 具体控制槽。</li><li>认证方式（face/password）随操作一起进审计：现场追责时&quot;人脸过的&quot;和&quot;密码过的&quot;意义不同。</li></ul>
+<h3 id="72下发闭环发帧回执回读确认审计">7.2 下发闭环：发帧 → 回执 → 回读确认 → 审计</h3>
+<pre class="code">
+sequenceDiagram
+    participant UI as 页面/认证
+    participant SBM as SwitchBoardModel
+    participant MM as ModbusManager
+    participant MB as 主板
+    UI-&gt;&gt;SBM: doWrite(addr,val)
+    SBM-&gt;&gt;SBM: 入 m_awaitAck（等回执）
+    SBM-&gt;&gt;MM: writeCoil/writeRegister(0x05/0x06)
+    MM-&gt;&gt;MB: 帧
+    MB--&gt;&gt;MM: 回执
+    MM--&gt;&gt;SBM: writeResult(ok)
+    alt 无回读位(复位/清记录/语音)
+        SBM-&gt;&gt;UI: 已下发(只记 Ack)
+    else 有回读位(闭锁/手动/模式/参数)
+        SBM-&gt;&gt;SBM: 入 m_pending(等回读)
+        MB--&gt;&gt;MM: 信息区/配置区真值刷新
+        SBM-&gt;&gt;SBM: 200ms 扫：回读==期望?
+        SBM-&gt;&gt;UI: 已生效(Ok) / 3.5s 未变(NoChange)
+    end
+    SBM-&gt;&gt;SBM: auditSettle(终态一条审计)
+</pre>
+<ul><li><strong>真机不再&quot;点完当成功&quot;</strong>：<code>doWrite</code> 发帧 → 等 <code>writeResult</code> 回执 → 有状态位的再等 <strong>3.5 s 回读确认</strong>（快照比对），成功才刷新 UI；失败 UI 不动 + 顶部提示条。Mock 模式保留&quot;立即生效&quot;便于演示。</li><li>回读超时取 3.5 s：信息区 500 ms / 配置区 2 s 轮询，取 1.5 s 会让配置类下发误报&quot;未生效&quot;。</li></ul>
+<h3 id="73多帧事务锁txnLock">7.3 多帧事务锁 <code>txnLock</code></h3>
+<ul><li>对时 6 帧、参数保存十几帧是一个逻辑操作，中间插别的写会导致&quot;主板半帧新半帧旧&quot;或审计被劈开。</li><li>持锁期间拒绝其他写，但有<strong>超时兜底</strong>（默认 30 s，<code>DDCJ_TXN_LOCK_MS</code>）：超时即作废放行，宁可放行也不能永久锁死（否则&quot;所有按钮按不动&quot;）。</li></ul>
+<h3 id="74防连点批量聚合审计">7.4 防连点 + 批量聚合审计</h3>
+<ul><li>同一目标在途（<code>Pending.key</code>）拒绝重复下发。</li><li><code>BatchAgg</code>：对时/参数保存这种多帧操作，等全部到终态才汇总成<strong>一条</strong>审计（结果取最坏那帧，失败明细进 reason），避免&quot;按一次变十几条&quot;。</li></ul>
+<h3 id="75审计库">7.5 审计库</h3>
+<ul><li>独立 <code>ddcj_audit.db</code>；只落终态一条（Ok/Ack/NoChange/Fail/Reject/Blocked）；<strong>不暴露明文密码</strong>（secret 字段存 <code>***</code>）；时间+体积双闸（730 天 / 200 MB，每 6 h 自动裁）。</li></ul>
+<p>---</p>
+<h2 id="8页面切换">8. 页面切换</h2>
+<h3 id="81早期坑StackViewreplace的销毁重建">8.1 早期坑：StackView.replace 的销毁重建</h3>
+<ul><li>页面切换若采用销毁重建整页的方式，切换时同步阻塞开销大（环境/状态/视频/测温各页均会产生数十至数百毫秒卡顿），且重复进入会丢失滚动位置。因此方案设计为常驻缓存：</li></ul>
+<h3 id="82现方案常驻Loader改visible">8.2 现方案：常驻 Loader + 改 visible</h3>
+<ul><li>每个页面一个 <code>Loader</code>，第一次进入才构建（启动后由 400 ms 定时器后台预建，<code>asynchronous:true</code>），之后切换只改 <code>visible</code>，开销≈0，滚动位置保留。</li><li>统一入口 <code>root.goTo(section)</code>：底部 Tab 与右侧菜单都汇聚于此，避免散落多处跳转逻辑。</li></ul>
+<h3 id="83导航结构">8.3 导航结构</h3>
+<pre class="code">
+graph TB
+    T[顶部蓝条: 标题/通信/时钟/☰] --&gt; B[底部5主Tab]
+    B --&gt; P1[一次图] &amp; P2[装置状态] &amp; P3[无线测温] &amp; P4[环境监控] &amp; P5[视频]
+    T --&gt; M[右侧功能菜单 Drawer]
+    M --&gt; L1[局放监测] &amp; L2[弧光保护*] &amp; L3[机械特性*] &amp; L4[事件记录] &amp; L5[功能设置] &amp; L6[人脸库] &amp; L7[文件管理] &amp; L8[运行自检]
+</pre>
+<ul><li>菜单按主板 <code>0x0019</code> 传感器接口2类型动态显隐；运行自检放最后（出问题时去哪儿看，且现场无 SSH 必须可达）。</li><li>其余界面机制：<code>ActivityFilter</code> 复位熄屏；<code>0x0038</code> 背光延时本地计时、人体感应检出即唤醒；<code>controlFeedback</code> 信号驱动顶部回执提示条。</li></ul>
+<p>---</p>
+<h2 id="9后台子系统后台调用模型">9. 后台子系统（后台调用模型）</h2>
+<h3 id="91Modbus主站驱动应用层见第62">9.1 Modbus 主站驱动（应用层，见第 6.2）</h3>
+<ul><li>双通道可插拔、RTU 自管半双工翻向、超时可配、拆帧状态机。这是屏侧&quot;写主站驱动&quot;的核心：把物理 485 通道（<code>/dev/ttyS1</code> + <code>ioctl TIOCSRS485</code>）封装成&quot;读区块/写单点&quot;的干净接口，对接底层串口驱动。</li></ul>
+<h3 id="92AI推理线程">9.2 AI 推理线程</h3>
+<ul><li><strong>为什么搬出主线程</strong>：YuNet+安全帽一轮约 290 ms，若留在主线程执行会占用事件循环，导致 Modbus 轮询超时被拖垮、界面误报&quot;通信中断&quot;。</li><li><code>InferenceTask</code> 跑 <code>ai-infer</code> 线程；主线程取帧（内存拷贝，安全）→ <code>requestProcess</code> → <code>done</code> 回主线程。</li><li><strong>取帧优先级</strong>：复用正在预览的 <code>VideoView</code> 帧（不新开 RTSP，因为 IPC 只能给两路）；没有预览才冷抓一路（1~2 s，故定时轮询里若无复用帧直接跳过本轮，绝不在定时器冷抓）。</li><li><strong>比对回主线程</strong>：后台只出 128 维特征，1:N 查 SQLite 库在主线程做（连接归属主线程）。例行检测只检测+安全帽，点&quot;立即检测&quot;才额外跑 SFace。</li><li>诚实原则：没有 RKNN/模型时<strong>如实标 <code>sim</code>/<code>未启用</code></strong>，绝不拿随机数冒充检测结果。</li></ul>
+<h3 id="93视频渲染自绘">9.3 视频渲染（自绘）</h3>
+<ul><li>板上没有 <code>libQt5GStreamer</code>，但有完整 GStreamer 本体。所以 <code>VideoView</code> 用 <code>QQuickPaintedItem</code> + appsink → QImage → <code>QPainter::drawImage</code>，不用 qmlglsink。</li><li>帧交换加锁、复用同一 QImage 避免每帧分配。没接 IPC 时走 videotestsrc <strong>彩条并明确标&quot;测试画面&quot;</strong>，假数据一律要标。</li><li><strong>硬解路径</strong>：<code>rtspsrc → decodebin → mppvideodec（RK 硬件解码）→ NV12 先缩到 640×360 再 RGA 转 RGBA</code>（通过 RGA 硬件格式转换显著提升渲染帧率）。用 <code>decodebin</code> 而非写死 <code>rtph264depay</code>，H.264/H.265 都吃。</li></ul>
+<h3 id="94录像">9.4 录像</h3>
+<ul><li>两路柜内 IPC；操作发生或告警上升沿 → 两路同时起段（<code>QProcess</code> 拉 <code>gst-launch</code>，<strong>收尾必须 SIGINT 等 EOS 写 moov</strong>，绝不能 kill，否则 mp4 打不开）。</li><li>保留策略：只留最近 12 段 / 总容量 6 GB 上限，按文件列表实时推导已用容量（避免手工累加带来的误差）。</li></ul>
+<h3 id="95存储三件套">9.5 存储三件套</h3>
+<ul><li><code>RecordStore</code>：事件/操作列表 + 原始块 + 布局解析。</li><li><code>MediaStore</code>：视频/录像/文件 + 配额裁剪。</li><li><code>HistoryStore</code>：温度库（见 9.6）。</li><li><code>FaceService</code> + <code>FaceStore</code>：人脸库。</li></ul>
+<h3 id="96温度历史库屏侧自建">9.6 温度历史库（屏侧自建）</h3>
+<ul><li>点表无历史寄存器 → 必须屏侧自建。1 s 采样进内存 → 整分钟一个事务批量落 SQLite（避免每秒 fsync 伤 eMMC）。</li><li>分层聚合：raw → minute → day/month；raw 只留 2 天、day 400 天、month 60 月。</li></ul>
+<h3 id="97人脸库与审计库">9.7 人脸库与审计库</h3>
+<ul><li>人脸库：<code>face.db</code> + <code>&lt;姓名&gt;/*.jpg</code>，1:N 检索。</li><li>审计库：独立 db，时间+体积双闸，不暴露明文密码（见 7.5）。</li></ul>
+<p>---</p>
+<h2 id="10工程化与可移植性">10. 工程化与可移植性</h2>
+<h3 id="101Mockvs真机">10.1 Mock vs 真机</h3>
+<ul><li><code>m_modbus-&gt;enabled()</code> 决定走真寄存器还是造数据；<strong>只有 Mock 才灌 30 天演示曲线</strong>（真机灌假数据会让运维误以为柜子真有记录）。</li></ul>
+<h3 id="102条件编译本机缺库不能让整个工程编不过">10.2 条件编译（&quot;本机缺库不能让整个工程编不过&quot;）</h3>
+<ul><li><code>DDCJ_HAVE_GST</code>：本机没 GStreamer dev 包 → <code>VideoView</code> 退化空实现（界面标&quot;本机编译未链接 GStreamer&quot;）。</li><li><code>DDCJ_HAVE_RKNN</code>：非 aarch64 或缺少库 → AI 编成未启用。</li><li>原则：开发机缺库只让对应模块退化，不阻塞全工程编译。</li></ul>
+<h3 id="103整机自检页现场排障第一入口">10.3 整机自检页（现场排障第一入口）</h3>
+<ul><li>现场没有 SSH → 把&quot;能不能用&quot;拆成五组，每组产出（等级, 值, 一句话）：</li><li class='ol'>通信（通道/链路/累计断链/收发/拒帧/RS485 方向/轮询/记录区/人脸库）</li><li class='ol'>时间（屏侧 vs 主板 DS1302，断链时不判偏差）</li><li class='ol'>存储（根分区/录像/审计库）</li><li class='ol'>可写性（<strong>真写文件再删</strong>，不用 <code>isWritable()</code>——盘满/只读挂载/inode 耗尽权限位都正常）</li><li class='ol'>服务（运行时长——判断&quot;是否刚崩过重启&quot;的唯一依据 / 版本）</li><li>等级 0 正常 / 1 注意 / 2 故障在后端算好，QML 只上色。另列&quot;能力边界&quot;（设计已知的接口约束 Q7/Q8/Q9/Q11 等，不参与等级，避免现场误判为故障）。</li></ul>
+<h3 id="104调试钩子生产零开销">10.4 调试钩子（生产零开销）</h3>
+<ul><li><code>DDCJ_SELFTEST</code>：一组定时下发/导出/保留策略验证，不依赖界面点击即可验整条链路。</li><li><code>DDCJ_MEM_PROBE</code>：用 <code>mallinfo2</code> 每 30 s 打堆水位定位泄漏（需 glibc≥2.33）。</li></ul>
+<h3 id="105信号安全退出">10.5 信号安全退出</h3>
+<ul><li><code>SIGTERM/SIGINT</code> 不立即退出，主线程 200 ms 轮询到标志再 <code>quit()</code>，让析构把录像/SQLite 收干净（否则 mp4 缺 moov）。</li></ul>
+<h3 id="106单元测试体系46项QtTest自动化">10.6 单元测试体系（46 项，QtTest 自动化）</h3>
+<blockquote>测试工程：<code>tests/tst_pure.cpp</code>（<code>QT += testlib</code>，<code>QTEST_GUILESS_MAIN</code>，可在 CI 无界面跑）。<strong>只测&quot;算错了不报错、只会静默给错结果&quot;的两块</strong>：① RTU CRC16（CRC 算错的表现是&quot;从站不理我&quot;，现场难区分）；② 记录区布局解析（点表没给字段排布 Q7，解析出来的是假设）。数据来源：CRC 向量取自项目真实抓包；布局用例覆盖全部字段类型。</blockquote>
+<p><strong>一、RTU CRC16 校验（3 项 · 参数化，向量取自真主板实测）</strong></p>
+<ul><li>读 <code>0x003A</code> 请求帧 CRC 校验（向量 <code>01 03 00 3A 00 01</code> → <code>0x07A4</code>）</li><li>读 <code>0x003A</code> 应答帧 CRC 校验（向量 <code>01 03 02 00 0B</code> → <code>0x83F9</code>）</li><li>写 <code>0x0001</code> 请求帧 CRC 校验（向量 <code>01 06 00 01 02 58</code> → <code>0x90D8</code>）</li></ul>
+<p><strong>二、记录区内置布局与 JSON 解析边界（9 项）</strong></p>
+<ul><li><code>builtinLayouts</code>：告警 / 操作两类内置布局结构正确（基址 <code>0x0200</code>/<code>0x0D00</code>、总字数 161/141、每条 8/7 字、条数上限 20、条数字节索引正确）</li><li><code>builtinDecodeEmpty</code>：全 0 数据条数为 0，绝不凭空造记录</li><li><code>jsonRejects</code>「不是 JSON」：非法串判为不可用并给出原因</li><li><code>jsonRejects</code>「数组不是对象」：JSON 根必须是对象</li><li><code>jsonRejects</code>「recordWords=0」：单条字数为 0 拒绝</li><li><code>jsonRejects</code>「recordWords=33」：超出区块容量拒绝</li><li><code>jsonRejects</code>「countIndex 越界」：条数字节越界拒绝</li><li><code>jsonRejects</code>「字段越界」：字段落点超出单条范围拒绝</li><li><code>jsonOverlay</code>：自定义布局叠加到内置区结构，区结构（基址/总字数）不允许被 JSON 改写</li></ul>
+<p><strong>三、字段类型解析（13 项 · 参数化）</strong></p>
+<ul><li><code>dt6</code> 十进制时间 → <code>2026-10-30 12:00:00</code></li><li><code>dt6</code> 空槽 → 显示破折号「—」（不冒充时间）</li><li><code>bcd_dt6</code> BCD 时间 → <code>2026-10-30 12:30:00</code></li><li><code>bcd_dt</code> YYMM/DDHH/MMSS → <code>2025-10-30 12:30:59</code></li><li><code>bcd</code> 单字四位 → <code>2026</code></li><li><code>u32</code> 大端两字合并 → <code>65538</code></li><li><code>s16</code> 负数 + 缩放 → <code>-1.2 ℃</code></li><li><code>u16</code> 两位小数 → <code>10.40</code></li><li><code>enum</code> 未定义值 → 标注「5（未定义）」，不让未知枚举静默通过</li><li><code>op_code</code> 操作类型字 → 高字节对象编号 + 低字节操作序号 → 「照明熄灭」（2026-12-11 新增，点表 V1.1 §6.2）</li><li><code>bits</code> 位展开 → 「合位、分位」</li><li><code>bits</code> 全 0 → 「无」</li><li><code>hex</code> 多字 → <code>0001 ABCD</code></li><li>未知 kind → 按 <code>u16</code> 兜底显示，不崩溃</li></ul>
+<p><strong>四、记录区块解码（4 项）</strong></p>
+<ul><li><code>decodeBlockCounts</code>：末字条数正确还原、每条原始字节串拼装正确、无字段时不伪造 values</li><li><code>decodeBlockCountOverflow</code>：条数字段离谱（&gt; 上限）按上限走，不越界读内存</li><li><code>decodeBlockTruncated</code>：一帧没读全标 <code>truncated</code>，且不能把&quot;少读的&quot;当成&quot;没有&quot;</li><li><code>decodeBlockInvalidLayout</code>：布局无效时 decode 必须明确失败并返回原因</li></ul>
+<p><strong>五、信息区解析（8 项 · 寄存器快照 → 物理量）</strong></p>
+<ul><li><code>infoZero</code>：全 0 快照，断路器状态 = 未知（<strong>绝不默认合闸</strong>），12 路测温在线数 = 0</li><li><code>infoInputsAndDiagram</code>：合位 / 工作位 / 储能 / 带电 开入位正确解析</li><li><code>infoBreakerUnknown</code>：合位与分位同时置位 = 接线异常，状态 = 未知</li><li><code>infoAlarmsAndRelays</code>：告警位（局放 / 弧光 / 烟感 / H2/T1/T2/H1）+ 继电器状态位正确解析</li><li><code>infoMeasurements</code>：温湿度 / 局放幅值（含负幅值）/ 弧光 / 烟感数值与单位、符号正确</li><li><code>infoTwelvePoints</code>：12 路测温点数值、在线位、告警位一一对应</li><li><code>infoClock</code>：主板时钟 6 字段拼装为 <code>2026-11-02 11:05:09</code>，<code>clockValid</code> 正确</li><li><code>infoShortBlock</code>：短块（48 字）标 <code>shortBlock</code>，时钟无效、不误判</li></ul>
+<p><strong>六、RTU 切帧状态机（9 项）</strong></p>
+<ul><li><code>rtuSplitValid</code>：单帧完整、CRC 正确，切出 PDU 与从站地址</li><li><code>rtuSplitSticky</code>：两帧粘连（总线静默不够 3.5 字符）两帧都切出，前帧 <code>rest</code> 指后帧</li><li><code>rtuSplitException</code>：异常响应帧（<code>0x83</code>）按异常帧长切出</li><li><code>rtuSplitWrite</code>：写寄存器帧（功能码 <code>0x06</code>）切出</li><li><code>rtuSplitWrongAddr</code>：别的从站在说话 → 丢弃并记告警，但<strong>不丢后面的正确帧</strong></li><li><code>rtuSplitHalfFrame</code>：半帧标 <code>badCrc</code></li><li><code>rtuSplitGarbageDropsRest</code>：噪声头后整段丢弃（不从噪声里猜帧，避免误解析）</li><li><code>rtuSplitUnknownFc</code>：未知功能码（点表禁用 <code>0x10</code>）靠&quot;全长度 CRC 扫描&quot;兜底切出</li><li><code>rtuSplitUnitZero</code>：<code>unit=0</code> 不校验地址（探针 / 扫址用），<code>unit=1</code> 时同样帧被拒</li></ul>
+<blockquote>测试覆盖三大风险面：<strong>通信帧完整性</strong>（CRC + 切帧，决定能否可靠读主板）、<strong>点表地址映射</strong>（寄存器 → 物理量的正确性，决定屏上数据对不对）、<strong>记录区容错</strong>（Q7 缺口下的边界与越界保护）。改点表、改解析、改通信栈后跑一遍即可回归，不必上真机。</blockquote>
+<p>---</p>
+<h2 id="11模块依赖与交付物">11. 模块依赖与交付物</h2>
+<h3 id="111依赖关系精简">11.1 依赖关系（精简）</h3>
+<pre class="code">
+graph LR
+    App[AppCore] --&gt; SBM &amp; SSM &amp; MM &amp; IM &amp; HS &amp; AL
+    SBM --&gt; MM
+    SSM --&gt; RS[RecordStore] &amp; MS[MediaStore] &amp; FS[FaceService] &amp; HS
+    MM --&gt; MC[ModbusClient]
+    IM --&gt; AV[AiVision/RKNN]
+    VV[VideoView] --&gt; GST
+</pre>
+<h3 id="112交付形态">11.2 交付形态</h3>
+<ul><li>单可执行 <code>ddcj_terminal</code> + 少量 <code>.so</code>；所有 QML 通过 <code>qml.qrc</code> <strong>打入二进制</strong>，部署到板子只需一个可执行加资源。</li><li>底层 BSP 交付：定制 <code>update.img</code>（boot.img 含我方 dtb + rootfs 含应用与模型 + systemd 自启单元），烧录即出厂。</li><li>屏上生成文件统一出口：报表/温度历史 → <code>data/export/</code>；审计 CSV → <code>data/audit/export/</code>；录像抓图 → <code>data/record/</code>；人脸库 → <code>data/face/</code>。都出现在「文件管理」页，再导到 U 盘（导出后 md5 与源文件一致）。</li></ul>
+<h3 id="113设计已知约束能力边界">11.3 设计已知约束（能力边界）</h3>
+<ul><li>Q7/Q11：记录区 <code>0x0200/0x0D00</code> 主板可能未实现，读不到不影响其他功能。</li><li>Q8：<code>0x0104</code> 是合并态，&quot;禁止合闸&quot;与&quot;挂牌&quot;共用一个状态位，禁止合闸无回读位。</li><li>Q9：遥控分闸点表 V1.1 无下发目标，按钮只回提示不下发。</li><li>Q1~Q6：主板异常应答方式未定（拒写时回异常码还是静默丢弃）。</li></ul>
+<p>---</p>
+<h2 id="12给评审的要点总结30秒能讲清">12. 给评审的要点总结（30 秒能讲清）</h2>
+<ul><li class='ol'><strong>为什么做</strong>：用 Linux 板替代组态屏，解视频难题，主板固件不动。</li><li class='ol'><strong>底层自主可控</strong>：核心板 + 我方自画底板，<strong>设备树整板设计</strong>（覆盖式适配、不碰公共 dtsi）、8 项外设逐项驱动适配与接口抽象、rootfs 固化 + 一键打包让镜像烧完即用——这层都是我们自己做的板级 BSP（第三章）。</li><li class='ol'><strong>怎么分层</strong>：QML 只显示、C++ 干重活、SQLite/文件落地；2 GB RAM 约束下全在主线程错峰轮询，AI 单独线程。</li><li class='ol'><strong>数据契约</strong>：只认点表，Modbus-RTU 主站，解析层独立成纯函数可单测。</li><li class='ol'><strong>操作可信</strong>：下发闭环（回执+回读确认+审计），高风险操作人脸/密码认证，绝不&quot;点完当成功&quot;。</li><li class='ol'><strong>现场友好</strong>：整机自检五组检查、文件管理统一出口、假数据一律标&quot;测试画面&quot;。</li><li class='ol'><strong>工程稳</strong>：条件编译保证本机缺库仍编得过、信号安全退出保录像完整、Mock/真机一套代码。</li></ul>
+<p>---</p></div></div></body></html>

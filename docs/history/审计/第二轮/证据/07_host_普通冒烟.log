@@ -1,0 +1,48 @@
+WORKING_DIRECTORY=/tmp/ddcj-r2-host-1501d83-audit
+COMMAND: env -u DDCJ_SHOT_DIR HOME=/tmp/ddcj-r2-host-1501d83-audit/smoke-home XDG_RUNTIME_DIR=/tmp/ddcj-r2-host-1501d83-audit/smoke-xdg DDCJ_MODBUS=none QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout -k 8s 15s ./ddcj_terminal
+2026-12-12 11:13:03.192 [INF] [启动] ================ 新进程 ================
+2026-12-12 11:13:03.193 [INF] [启动] 程序 "DD-CJ Terminal" 版本 "(未设置)" pid 16
+2026-12-12 11:13:03.193 [INF] [启动] 构建 Qt "5.15.13" · 编译于 "Dec 12 2026 11:11:41" · "Ubuntu 24.04.5 LTS" "x86_64"
+2026-12-12 11:13:03.193 [INF] [启动] 程序目录 "/tmp/ddcj-r2-host-1501d83-audit"
+2026-12-12 11:13:03.193 [INF] [启动] 日志文件 "/tmp/ddcj-r2-host-1501d83-audit/data/log/run.log"
+2026-12-12 11:13:03.193 [INF] [启动] 目录 "data/record=ok · data/export=ok · data/audit=ok · data/log=ok"
+2026-12-12 11:13:03.194 [INF] [启动] 分区 "/" 可用 913294 MB / 1031018 MB
+2026-12-12 11:13:03.194 [INF] [启动] 环境 "DDCJ_MODBUS=none · DDCJ_AI_SOURCE=(未设置) · DDCJ_IPC1_URL=(未设置) · DDCJ_IPC2_URL=(未设置) · DDCJ_RECORD_URI=(未设置) · DDCJ_RTU_TRACE=(未设置) · DDCJ_TXN_LOCK_MS=(未设置) · DDCJ_SHOT_DIR=(未设置) · DDCJ_MEM_PROBE=(未设置) · DDCJ_LOG_LEVEL=(未设置) · DDCJ_UI_ROTATE=(未设置)"
+2026-12-12 11:13:03.194 [INF] [Modbus] 响应超时 = 500 ms（DDCJ_MODBUS_TIMEOUT，缺省 500）
+2026-12-12 11:13:03.194 [INF] [Modbus] 数据源 = Mock（DDCJ_MODBUS= "none" ）
+2026-12-12 11:13:03.194 [INF] [Modbus] 生效端点 = "Mock"
+2026-12-12 11:13:03.194 [INF] [AI] 取帧来源 = ""   RKNN = 不可用 ""
+2026-12-12 11:13:03.195 [INF] [视频] 操作录像时长读回 120 s（data/settings.ini）
+2026-12-12 11:13:03.195 [INF] [记录] 告警区布局: "未找到 /tmp/ddcj-r2-host-1501d83-audit/data/event_layout.json —— 用内置结构（每条只显示原始字）"
+2026-12-12 11:13:03.195 [INF] [记录] 操作区布局: "未找到 /tmp/ddcj-r2-host-1501d83-audit/data/op_layout.json —— 用内置结构（每条只显示原始字）"
+2026-12-12 11:13:03.254 [INF] [人脸] 库就绪： 0  人 / 0  张，阈值 0.363
+2026-12-12 11:13:03.333 [INF] [审计] schema 版本 0 → 1 （已登记 user_version）
+2026-12-12 11:13:03.333 [INF] [审计] 已打开: "/tmp/ddcj-r2-host-1501d83-audit/data/audit/audit.db"
+2026-12-12 11:13:03.436 [INF] [历史库] schema 版本 0 → 1 （已登记 user_version）
+2026-12-12 11:13:03.474 [INF] [历史库] Mock 模式新库，灌入 30 天演示曲线: "/tmp/ddcj-r2-host-1501d83-audit/data/history/history.db"
+2026-12-12 11:13:03.477 [INF] [显示] 屏幕可用区 800x600 · 横屏 · 界面旋转 90°
+2026-12-12 11:13:03.985 [INF] [安全帽] 取帧源不是板载摄像头（ "默认 ipc1" ），不常驻取帧 —— 检测只在人脸弹层/视频页有帧时进行
+2026-12-12 11:13:05.306 [WRN] [app] Qt Quick Layouts: Detected recursive rearrange. Aborting after two iterations.
+2026-12-12 11:13:05.306 [WRN] [app] Qt Quick Layouts: Detected recursive rearrange. Aborting after two iterations.
+2026-12-12 11:13:05.307 [WRN] [app] Qt Quick Layouts: Detected recursive rearrange. Aborting after two iterations.
+2026-12-12 11:13:05.307 [WRN] [app] Qt Quick Layouts: Detected recursive rearrange. Aborting after two iterations.
+2026-12-12 11:13:08.213 [INF] [审计] 后台维护完成：删 0 条，现 "20.0 KB" （保留 730 天 & "200.0 MB" ）
+2026-12-12 11:13:11.218 [DBG] [媒体] 通道1 解析源: 无源（测试画面）
+2026-12-12 11:13:11.218 [DBG] [媒体] 通道2 解析源: 无源（测试画面）
+2026-12-12 11:13:11.218 [INF] [运行自检] 2 "故障" 条目 23 通信 断 超时 0 异常码 0 拒帧 0 视觉 未启用 视觉最后出结果(秒) -1
+2026-12-12 11:13:11.218 [WRN] [运行自检] "通信" · "通道" = "未启用（Mock）" — "演示模式，数据不代表真实装置"
+2026-12-12 11:13:11.218 [WRN] [运行自检] "通信" · "链路" = "未连接" — "检查接线与主板供电"
+2026-12-12 11:13:11.218 [WRN] [运行自检] "通信" · "数据刷新" = "已停止" — "数据不再更新，界面停在最后一帧"
+2026-12-12 11:13:11.218 [WRN] [运行自检] "通信" · "事件记录" = "未启用" — "演示模式不读主板记录"
+2026-12-12 11:13:11.218 [WRN] [运行自检] "通信" · "人脸库" = "0 人 / 0 张" — "未录入授权人员，人脸授权不可用"
+2026-12-12 11:13:11.218 [WRN] [运行自检] "服务" · "已运行" = "8 秒" — "刚启动，如非手动重启说明中途中断过"
+2026-12-12 11:13:11.218 [WRN] [运行自检] "视觉" · "识别引擎" = "未启用" — "人脸授权改用密码"
+2026-12-12 11:13:11.218 [WRN] [运行自检] "视觉" · "取帧来源" = "未接入" — ""
+2026-12-12 11:13:11.219 [WRN] [运行自检] "视觉" · "结果来源" = "模拟数据" — "不能作为判断依据"
+2026-12-12 11:13:11.219 [WRN] [运行自检] "视频" · "录像来源" = "测试画面" — "未接入摄像头，录到的是测试画面"
+2026-12-12 11:13:18.007 [INF] [退出] 收到 SIGTERM/SIGINT，正在收尾（录像最多等 6 秒/路）
+2026-12-12 11:13:18.007 [INF] [退出] 进程结束 rc= 0
+SMOKE_EXIT=124 (124=进程存活至有界超时后由 timeout 终止)
+=== QML/crash scan ===
+46:=== QML/crash scan ===
+=== remaining app processes ===

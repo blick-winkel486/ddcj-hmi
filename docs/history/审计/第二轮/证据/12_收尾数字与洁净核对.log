@@ -1,0 +1,64 @@
+2026-12-12T03:19:12Z
+HEAD=1501d83d2915ccfd07df2723d6a04986384a0f2f
+TAG=baseline/audit-round2-20261212
+=== tracked business-source diff against baseline ===
+warning: in the working copy of 'qt-app/src/backend/ai_context.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/ai_context.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/ai_framesource.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/ai_geom.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/ai_geom.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/aicameraview.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/aicameraview.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/debug_hooks.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/debug_hooks.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/media_files.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/media_files.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/media_logic.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/media_logic.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/param_draft.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/param_draft.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/path_safety.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/path_safety.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/record_reader.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/record_reader.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/write_state.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/write_state.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/write_txn.cpp', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/backend/write_txn.h', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/BottomNav.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/components/Btn.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/components/Chip.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/components/PageBase.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/components/SegChips.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/components/ShotDriver.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/components/StatusBit.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/components/StatusDot.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/components/StatusPill.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/pages/EventLog.qml', CRLF will be replaced by LF the next time Git touches it
+warning: in the working copy of 'qt-app/src/qml/pages/RecordPlayback.qml', CRLF will be replaced by LF the next time Git touches it
+BUSINESS_SOURCE_DIFF_EXIT=0
+=== working tree (audit evidence included) ===
+?? "qt-app/\344\273\243\347\240\201\345\256\241\350\256\241/"
+=== exact artifact sizes ===
+/tmp/ddcj-r2-host-1501d83-audit/ddcj_terminal 19840232 bytes
+/home/blickwinkel/rk3568/build/ddcj_terminal 19341232 bytes
+/home/blickwinkel/rk3568/build/ddcj_terminal.unstripped 19704160 bytes
+/home/blickwinkel/rk3568/build/ddcj_terminal:            ELF 64-bit LSB executable, ARM aarch64, version 1 (GNU/Linux), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, stripped
+/home/blickwinkel/rk3568/build/ddcj_terminal.unstripped: ELF 64-bit LSB executable, ARM aarch64, version 1 (GNU/Linux), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, with debug_info, not stripped
+=== qrc entries ===
+61
+=== compiler warning counts ===
+host_make_warning_count=0
+tests_make_warning_count=0
+cross_make_warning_count=0
+=== runtime warning/error counts ===
+smoke_recursive_layout_count=4
+pages_recursive_layout_count=8
+smoke_qml_reference_type_syntax_error_count=0
+pages_qml_reference_type_syntax_error_count=0
+pages_failed_or_mismatch_count=0
+page_png_count=35
+=== test totals ===
+Totals: 113 passed, 0 failed, 0 skipped, 0 blacklisted, 215ms
+=== process residue ===
+PROCESS_RESIDUE=no

@@ -1,0 +1,22 @@
+[Unit]
+Description=DD-CJ Terminal HMI (VNC debug mode, 600x1024)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/qt-app
+Environment=HOME=/root
+Environment=QT_QPA_PLATFORM=vnc:size=600x1024
+Environment=QT_QUICK_BACKEND=software
+Environment=DDCJ_MODBUS=rtu:/dev/ttyS1@115200
+Environment=DDCJ_AI_SOURCE=ipc2
+ExecStart=/root/qt-app/ddcj_terminal
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

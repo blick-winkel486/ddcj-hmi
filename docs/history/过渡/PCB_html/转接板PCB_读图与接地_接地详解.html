@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>转接板 PCB · 地平面与过孔连接详解</title>
+<style>
+  :root { --ink:#0f2740; --blue:#1a3a5c; --line:#e2e8f0; --warn:#dc2626; --ok:#065f46; }
+  body { font-family:'Microsoft YaHei','PingFang SC',sans-serif; color:var(--ink);
+         max-width:880px; margin:0 auto; padding:32px 22px 80px; line-height:1.75; background:#fff; }
+  h1 { font-size:26px; border-bottom:3px solid var(--blue); padding-bottom:12px; }
+  h2 { font-size:20px; margin-top:38px; color:var(--blue); border-left:5px solid var(--blue); padding-left:12px; }
+  h3 { font-size:16px; margin-top:26px; color:var(--ok); }
+  p, li { font-size:15px; }
+  code { background:#f1f5f9; padding:2px 6px; border-radius:4px; font-size:13px; color:#b91c1c; }
+  table { border-collapse:collapse; width:100%; margin:18px 0; font-size:14px; }
+  th, td { border:1px solid var(--line); padding:9px 12px; text-align:left; }
+  th { background:#f8fafc; color:var(--blue); }
+  .fig { background:#f8fafc; border:1px solid var(--line); border-radius:10px;
+         padding:18px; margin:22px 0; text-align:center; }
+  .fig svg { width:100%; max-width:600px; height:auto; }
+  .fig-cap { font-size:13px; color:#64748b; margin-top:10px; }
+  .note { background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:14px 18px; margin:20px 0; }
+  .ok { color:var(--ok); font-weight:bold; }
+  .bad { color:var(--warn); font-weight:bold; }
+</style>
+</head>
+<body>
+
+<h1>转接板 PCB · 地平面与过孔连接详解</h1>
+<p style="color:#64748b">对象：工程「FPC转接」/ Board1 / PCB1 —— 96.0 × 31.5 mm 的 9 座 FPC 转接板　|　2026-10-26</p>
+
+<div class="note">
+<strong>一句话结论：</strong>板子有 <strong>2 块内层 GND 平面</strong>（L2=Inner1、L3=Inner2），都已灌满落盘。
+中间两层地靠 <strong>56 颗 GND 过孔</strong>刺穿全部 4 层缝成一体。
+<strong>隔离圈（anti-pad）不是过孔自带的</strong>——只有"过孔网络 ≠ 该层铜网络"时才出现。
+GND 过孔穿过 GND 平面时长的是"连"，不是圈。
+</div>
+
+<h2>1. 铺铜现状：到底有几个、铺了没</h2>
+<p>板子上实际只有 <strong>2 个铺铜图元（pour）</strong>，都在内层，都是 GND；顶层和底层的 GND <strong>不是灌铜区，是走线 + 过孔</strong>做的（上下两排 FPC 座占满空间，外层还要跑 MIPI，整面铺会短路）。</p>
+<table>
+<tr><th>铺铜图元</th><th>层</th><th>网络</th><th>状态</th></tr>
+<tr><td>pour #1</td><td>L2 = Inner1（id 15）</td><td>GND</td><td class="ok">✅ 已灌满</td></tr>
+<tr><td>pour #2</td><td>L3 = Inner2（id 16）</td><td>GND</td><td class="ok">✅ 已灌满</td></tr>
+</table>
+<p>两块都执行了 <code>rebuildCopperRegion()</code>，<code>poured</code> 计数 = 2，源码已落盘；DRC 连跑 3 次仍为 <span class="ok">0 条</span>。</p>
+
+<h2>2. 过孔到底是什么</h2>
+<p>过孔 = 在板子上钻一个通孔，孔壁镀上铜。这层金属叫 <strong>barrel（孔壁）</strong>，跟过孔的"网络"同电位。一个通孔过孔从 L1 一直通到 L4，孔壁整圈都是同一个网络。所以"顶层 GND 打一个过孔下去" = 孔壁整圈都是 GND。</p>
+
+<h2>3. GND 过孔怎么连到第二 / 第三层</h2>
+<p>孔壁本身就是 GND，它穿过 L2 时，L2 的 GND 铜皮直接贴上来跟孔壁熔在一起——两边同网络，不需要隔离，反而要连。这就是 <strong>GND 缝合（via stitching）</strong>。板上一共 56 颗这样的过孔。</p>
+<div class="fig">
+<svg viewBox="0 0 560 410" xmlns="http://www.w3.org/2000/svg" font-family="'Microsoft YaHei',sans-serif">
+<rect x="20" y="40" width="520" height="350" rx="6" fill="#fbfdff" stroke="#94a3b8" stroke-width="2"/>
+<rect x="40" y="50" width="480" height="45" fill="#e2e8f0" stroke="#0f2740" stroke-width="1.2"/>
+<text x="48" y="77.5" font-size="13" fill="#334155" font-weight="bold">L1  顶层 (信号 + GND 走线)</text>
+<rect x="40" y="150" width="480" height="65" fill="#1a3a5c" stroke="#0f2740" stroke-width="1.2"/>
+<text x="48" y="187.5" font-size="13" fill="#ffffff" font-weight="bold">L2  内层1 = GND 平面</text>
+<rect x="40" y="270" width="480" height="65" fill="#1a3a5c" stroke="#0f2740" stroke-width="1.2"/>
+<text x="48" y="307.5" font-size="13" fill="#ffffff" font-weight="bold">L3  内层2 = GND 平面</text>
+<rect x="40" y="375" width="480" height="25" fill="#e2e8f0" stroke="#0f2740" stroke-width="1.2"/>
+<text x="48" y="392.5" font-size="13" fill="#334155" font-weight="bold">L4  底层 (信号 + GND 走线)</text>
+<rect x="341.0" y="55" width="18" height="345" fill="#16a34a" stroke="#065f46" stroke-width="1.5"/>
+<rect x="320" y="176.5" width="60" height="12" fill="#16a34a" opacity="0.25"/>
+<text x="306" y="170.5" text-anchor="end" font-size="11" fill="#065f46" font-weight="bold">铜直接包住</text>
+<rect x="320" y="296.5" width="60" height="12" fill="#16a34a" opacity="0.25"/>
+<text x="306" y="290.5" text-anchor="end" font-size="11" fill="#065f46" font-weight="bold">铜直接包住</text>
+<text x="350" y="48" text-anchor="middle" font-size="11" fill="#16a34a" font-weight="bold">● GND 过孔 (孔壁=GND)</text>
+<text x="300" y="398" text-anchor="middle" font-size="12" fill="#065f46">孔壁整圈是 GND，穿过 L2/L3 时与 GND 平面同网络 → 铜直接熔合，无隔离圈</text>
+</svg>
+<div class="fig-cap">图1　横截面：GND 过孔（绿，孔壁=GND）贯穿四层，穿过 L2/L3 地平面时铜直接包住，无隔离圈</div>
+</div>
+
+<h2>4. Anti-pad（隔离圈）到底是什么时候才有</h2>
+<p>关键规则（软件自动按网络判定，不用手画）：平面对穿过的焊盘/过孔——<strong>同网络 → 铜直接连（无间隙）；异网络 → 在平面上挖一个圆形间隙（anti-pad）</strong>。</p>
+<div class="fig">
+<svg viewBox="0 0 560 410" xmlns="http://www.w3.org/2000/svg" font-family="'Microsoft YaHei',sans-serif">
+<rect x="20" y="40" width="520" height="350" rx="6" fill="#fbfdff" stroke="#94a3b8" stroke-width="2"/>
+<rect x="40" y="50" width="480" height="45" fill="#e2e8f0" stroke="#0f2740" stroke-width="1.2"/>
+<text x="48" y="77.5" font-size="13" fill="#334155" font-weight="bold">L1  顶层 (信号 + GND 走线)</text>
+<rect x="40" y="150" width="480" height="65" fill="#1a3a5c" stroke="#0f2740" stroke-width="1.2"/>
+<text x="48" y="187.5" font-size="13" fill="#ffffff" font-weight="bold">L2  内层1 = GND 平面</text>
+<rect x="40" y="270" width="480" height="65" fill="#1a3a5c" stroke="#0f2740" stroke-width="1.2"/>
+<text x="48" y="307.5" font-size="13" fill="#ffffff" font-weight="bold">L3  内层2 = GND 平面</text>
+<rect x="40" y="375" width="480" height="25" fill="#e2e8f0" stroke="#0f2740" stroke-width="1.2"/>
+<text x="48" y="392.5" font-size="13" fill="#334155" font-weight="bold">L4  底层 (信号 + GND 走线)</text>
+<rect x="341.0" y="55" width="18" height="345" fill="#2563eb" stroke="#1e40af" stroke-width="1.5"/>
+<circle cx="350" cy="182.5" r="26" fill="#fbfdff" stroke="#dc2626" stroke-width="2.5"/>
+<text x="310" y="152.5" text-anchor="end" font-size="11" fill="#dc2626" font-weight="bold">anti-pad 挖空</text>
+<circle cx="350" cy="302.5" r="26" fill="#fbfdff" stroke="#dc2626" stroke-width="2.5"/>
+<text x="310" y="272.5" text-anchor="end" font-size="11" fill="#dc2626" font-weight="bold">anti-pad 挖空</text>
+<text x="350" y="48" text-anchor="middle" font-size="11" fill="#2563eb" font-weight="bold">● 信号过孔 (孔壁=MIPI_D0)</text>
+<text x="300" y="398" text-anchor="middle" font-size="12" fill="#dc2626">孔壁网络 ≠ GND 平面 → 平面挖一圈间隙，孔壁从空中穿过、不碰 GND 铜</text>
+</svg>
+<div class="fig-cap">图2　横截面：信号过孔（蓝，孔壁=MIPI_D0）穿过 L2/L3 地平面时，网络不同 → 平面挖一圈 anti-pad，孔壁从空中穿过、不碰 GND 铜</div>
+</div>
+<p>所以"顶层 GND 打到第二层，第二层过孔是不是有隔离圈"——<span class="bad">没有</span>。因为那颗过孔是 GND、第二层也是 GND，同网络，不画圈，铜直接连。</p>
+
+<h2>5. 同一片平面上两种过孔的对比</h2>
+<div class="fig">
+<svg viewBox="0 0 560 270" xmlns="http://www.w3.org/2000/svg" font-family="'Microsoft YaHei',sans-serif">
+<rect x="30" y="40" width="220" height="170" fill="#1a3a5c" stroke="#0f2740" stroke-width="1.5"/>
+<text x="140" y="58" text-anchor="middle" font-size="12" fill="#ffffff" font-weight="bold">GND 平面</text>
+<circle cx="140" cy="135" r="20" fill="#16a34a" stroke="#065f46" stroke-width="2"/>
+<line x1="160.0" y1="135.0" x2="186.0" y2="135.0" stroke="#16a34a" stroke-width="6"/>
+<line x1="140.0" y1="155.0" x2="140.0" y2="181.0" stroke="#16a34a" stroke-width="6"/>
+<line x1="120.0" y1="135.0" x2="94.0" y2="135.0" stroke="#16a34a" stroke-width="6"/>
+<line x1="140.0" y1="115.0" x2="140.0" y2="89.0" stroke="#16a34a" stroke-width="6"/>
+<text x="140" y="140" text-anchor="middle" font-size="11" fill="#ffffff" font-weight="bold">GND</text>
+<text x="140" y="225" text-anchor="middle" font-size="11.5" fill="#065f46" font-weight="bold">同网络 → 铜直接连，无隔离圈</text>
+<rect x="310" y="40" width="220" height="170" fill="#1a3a5c" stroke="#0f2740" stroke-width="1.5"/>
+<text x="420" y="58" text-anchor="middle" font-size="12" fill="#ffffff" font-weight="bold">GND 平面</text>
+<circle cx="420" cy="135" r="30" fill="#fbfdff" stroke="#dc2626" stroke-width="2.5"/>
+<circle cx="420" cy="135" r="18" fill="#2563eb" stroke="#1e40af" stroke-width="2"/>
+<text x="420" y="139" text-anchor="middle" font-size="10" fill="#ffffff" font-weight="bold">SIG</text>
+<text x="420" y="225" text-anchor="middle" font-size="11.5" fill="#dc2626" font-weight="bold">异网络 → 挖 anti-pad，不连</text>
+<text x="280" y="130" text-anchor="middle" font-size="20" fill="#64748b">vs</text>
+</svg>
+<div class="fig-cap">图3　俯视图：同一片 GND 平面（深蓝）上，左 = GND 过孔（连，无圈）；右 = 信号过孔（挖 anti-pad 红环，不连）</div>
+</div>
+
+<h2>6. 为什么 GND 会连、信号不会</h2>
+<table>
+<tr><th>过孔</th><th>穿过 L2 GND 平面时</th><th>结果</th></tr>
+<tr><td>GND 过孔</td><td>同网 → 铜直接连</td><td class="ok">✅ 连上</td></tr>
+<tr><td>MIPI_D0 过孔</td><td>异网 → 挖 anti-pad</td><td class="bad">❌ 不连（防短路）</td></tr>
+</table>
+<p>规则完全对称：如果某层整面铺的是信号平面，那信号过孔穿过它时会连、GND 过孔反而有隔离圈。本板内层只有 GND 平面，所以看到的是 <strong>GND 过孔全连、信号过孔全隔离</strong>。</p>
+
+<h2>7. 本板实测数据</h2>
+<ul>
+<li>过孔总数 <strong>98 颗</strong>：<strong>56 颗 GND</strong>（缝合两层地平面 + 连顶层/底层 GND 走线）+ <strong>42 颗信号</strong>（跨层换层用，穿过 L2/L3 时带 anti-pad）。0 颗无网络。</li>
+<li>内层平面：L2=Inner1、L3=Inner2 均为 GND，solid 灌满，<code>pour:2 / poured:2</code>。</li>
+<li>层 ID：<code>1=Top</code>、<code>15=Inner1</code>、<code>16=Inner2</code>、<code>2=Bottom</code>（内层从 15 起）。</li>
+<li>顶层/底层 GND：30mil 粗走线 + 过孔引到内层平面（不是整面铺铜）。</li>
+<li>DRC：连跑 3 次 <span class="ok">0 条</span>（含铺铜后）。</li>
+</ul>
+
+<h2>8. 两个常见误解澄清</h2>
+<p><strong>误解一："anti-pad 是过孔自带的属性。"</strong><br>
+不对。anti-pad 是<strong>平面（铜皮）的属性</strong>，由平面的 clearance 规则算出：平面对"非本网络的焊盘/过孔"留间隙。同一颗过孔，在 GND 平面上是"连"，在信号平面上是"隔离"——完全由当时那层铜的网络决定。</p>
+<p><strong>误解二："第二层过孔都有隔离圈。"</strong><br>
+只有"过孔网络 ≠ 第二层铜网络"时才画圈。GND 过孔穿 GND 平面不长圈，铜直接包上去；只有那 42 个信号过孔穿过时才各有一圈红环（anti-pad）。</p>
+
+<h2>9. ⚠ 命名澄清：面板里看到的「GND_L2 / GND_L3」不是网络</h2>
+<p>嘉立创 EDA 里，一个铜皮（pour）有两个<strong>独立</strong>字段：<code>net</code>（网络，<strong>真正决定连接</strong>）和 <code>pourName</code>（对象名，纯显示）。我直接从板上把两块内层平面的字段读出来了（2026-10-26 实测）：</p>
+<table>
+<tr><th></th><th>层</th><th><code>net</code>（决定连接）</th><th><code>pourName</code>（面板显示名）</th></tr>
+<tr><td>改名前</td><td>L2=Inner1</td><td class="ok">GND</td><td>GND_L2</td></tr>
+<tr><td>改名前</td><td>L3=Inner2</td><td class="ok">GND</td><td>GND_L3</td></tr>
+<tr><td>改名后</td><td>L2=Inner1</td><td class="ok">GND</td><td>GND_Plane_L2</td></tr>
+<tr><td>改名后</td><td>L3=Inner2</td><td class="ok">GND</td><td>GND_Plane_L3</td></tr>
+</table>
+<p>所以<strong>接地是连通的</strong>：两块内层平面的 <code>net</code> 都是 <code>"GND"</code>，和顶层/过孔的接地网络是同一字符串，GND 过孔穿过去 <code>net</code> 相同 → 铜直接熔合、无隔离圈。你之前困惑，是因为面板里看到的是 <code>pourName</code> 那栏写着 <code>GND_L2/GND_L3</code>，<strong>很容易误读成"两个独立的地网络"</strong>，其实那只是铜皮对象的名字，并不是网络。已改名成 <code>GND_Plane_L2/L3</code>（只动 <code>pourName</code>，<code>net</code> 仍是 GND，连接关系一字未变），改名后 DRC 连跑 3 次仍为 <span class="ok">0 条</span>。</p>
+<div class="note">
+<strong>读图铁律：判定连接永远看 <code>net</code> 字段，别看 <code>pourName</code> / 显示名。</strong>
+显示名可以随便写，连接只认 net。给铜皮起名不要用 <code>GND_L2</code> 这种"像网络又不是网络"的写法，会让后来读图的人（包括作者自己）误判。
+</div>
+
+</body>
+</html>

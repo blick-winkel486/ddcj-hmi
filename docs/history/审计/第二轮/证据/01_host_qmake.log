@@ -1,0 +1,6 @@
+WORKING_DIRECTORY=/tmp/ddcj-r2-host-1501d83-audit
+COMMAND: timeout 60s qmake /mnt/d/it/实习/电卫士/qt-app/qt-app.pro
+Info: creating stash file /tmp/ddcj-r2-host-1501d83-audit/.qmake.stash
+Project MESSAGE: GStreamer dev 未装 → VideoView 编成空实现（本机看不到画面，板上可以）
+Project MESSAGE: RKNN: 非 aarch64 目标 → AI 编成未启用（板上才跑）
+QMAKE_EXIT=0

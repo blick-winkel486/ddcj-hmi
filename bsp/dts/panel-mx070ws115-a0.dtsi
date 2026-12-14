@@ -1,0 +1,114 @@
+/*
+ * MX070WS115-A0  7" 1024x600  MIPI-DSI 4-lane 面板（本板 DSI1 / CN1 40pin）
+ * ============================================================================
+ * ★ 2026-11-06：改为「覆盖 EVB 自带面板节点」的写法（&dsi1_panel 是 evb.dtsi 里
+ *   `dsi1 { panel@0 }` 的标签），不再另建 panel 节点。好处是 DSI 的 port/bridge
+ *   连线完全沿用厂商那套（panel_in_dsi1 ↔ dsi1_out_panel），不用动 of-graph。
+ *   写在这个文件里的每个属性都会整体替换 EVB 的值（DT 属性是覆盖、不是追加）。
+ *
+ * 数据来源（屏厂 2026-11-03 提供）：
+ *   硬件资料/7寸MIPI屏/美鑫视界/3756206197ER54477_101新版 BOE7 MIPI 4LANE _20260425(.c
+ *   驱动 IC：厂商注释原文 "// 54477AB101"，文件名写 ER54477
+ *
+ * 命令表转换规则（对齐 RK kernel 的 panel-simple.c）：
+ *   struct panel_cmd_header { u8 data_type; u8 delay; u8 payload_length; } + payload
+ *   厂商 SSD_SEND(0x01, cmd, args...)  →
+ *       args 个数 0 → 0x05 (DCS short write)
+ *                 1 → 0x15 (DCS short write, 1 param)
+ *               ≥2 → 0x39 (DCS long write)
+ *   payload_length = 1 + args（含命令字节本身）
+ *   Delay(N) 挂到"前一条命令"的 delay 字段（毫秒，十六进制）
+ *   共 24 条，末尾 0x11(sleep out,120ms) → 0x29(display on,20ms)
+ *
+ * ── 本板引脚（全部可在原理图网表里指到网络）────────────────────────────────
+ *   屏接核心板 165~174 = MIPI_DSI_TX1，所以走 **dsi1**，不是 dsi0
+ *   RESET  CN1.5  ← 139 脚 GPIO4_C6（`LCD1_RST_L`，串 R55 10k）→ reset-gpios
+ *   VDD    CN1.2/3 = +3V3_SYS（硬连，无开关管）→ 不写 power-supply
+ *   背光通断  152 脚 GPIO3_A5（`LCD1_BL_EN_H`，内部下拉）→ U14(MT3608).EN
+ *   背光亮度   93 脚 GPIO0_C3 = PWM4（`LCD0_BL_PWM4`）  → U13(PT4115).DIM
+ *   屏 27 脚 PWMO 只挂 R66 10k 上拉到 3.3V，本板不用（屏内无背光驱动）
+ *   ★ 核心板 91 脚 `LCD1_PWREN_H` 本板未接（屏 3.3V 硬连），没有可控电源域
+ *
+ * 时序（屏规格书 §6.2）：
+ *   1024x600@60，HFP160 / HBP160 / HS24，VFP12 / VBP23 / VS2
+ *   pclk = (1024+160+160+24) x (600+12+23+2) x 60 = 52,284,960 Hz  ≈ 52.28 MHz
+ *   DSI 位率 = 52.28M x 24bit / 4lane ≈ 313.7 Mbps/lane（规格书 100~500 ✓）
+ * ============================================================================
+ */
+
+&dsi1_panel {
+	status = "okay";
+
+	/* 本板屏 3.3V 由 +3V3_SYS 硬连，没有 EVB 那种 load switch ⇒ 删掉 EVB 的
+	 * power-supply（它指向 gpio0 RK_PC5 = 核心板 91 脚 LCD1_PWREN_H，本板未接）。
+	 * 上电顺序天然满足：3.3V 随板级上电就有，远早于内核 probe。 */
+	/delete-property/ power-supply;
+
+	backlight = <&backlight_bl>;
+
+	reset-gpios = <&gpio4 RK_PC6 GPIO_ACTIVE_LOW>;   /* 139 脚 LCD1_RST_L */
+
+	reset-delay-ms = <10>;
+	init-delay-ms = <120>;
+	enable-delay-ms = <120>;
+	disable-delay-ms = <120>;
+	unprepare-delay-ms = <120>;
+
+	width-mm = <154>;    /* Active area 154.21 x 85.92（规格书 §1） */
+	height-mm = <86>;
+
+	/* video mode；若花屏/闪屏，先试去掉 MIPI_DSI_MODE_VIDEO_BURST */
+	dsi,flags = <(MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
+		MIPI_DSI_MODE_LPM | MIPI_DSI_MODE_EOT_PACKET)>;
+	dsi,format = <MIPI_DSI_FMT_RGB888>;
+	dsi,lanes = <4>;
+
+	panel-init-sequence = [
+		39 00 03 e0 ab ba
+		39 00 03 e1 ba ab
+		39 00 0f b2 02 1e 01 40 40 18 a9 2c 58 80 11 01 94 08
+		39 00 14 b7 00 15 00 15 0e 00 00 00 00 00 00 00 00 00 00 1c 08 ff 00
+		39 00 11 b8 01 12 59 40 48 21 31 00 01 00 00 00 00 07 01 24
+		39 00 06 ba 14 44 02 00 00
+		39 00 12 c0 32 dc 12 34 33 33 24 44 90 04 60 04 0f 00 00 00 a1
+		39 00 0f c1 14 94 52 85 90 04 60 04 06 04 08 54 00 00
+		39 00 0d c2 32 09 08 89 08 11 22 33 44 f8 00 ae
+		39 00 17 c3 86 8a 1c 1d 24 24 1e 1f 0f 0f 0d 0d 13 13 11 11 02 02 02 02 02 02
+		39 00 1f c4 84 08 1c 1d 24 24 1e 1f 0e 0e 0c 0c 12 12 10 10 02 02 02 02 02 02 76 54 32 10 89 ab cd ef
+		39 00 05 c5 e5 44 77 c0
+		39 00 03 c6 83 a8
+		39 00 2b c7 31 88 54 85 76 10 1b ca 5a 4e 4f 5a 54 9a 4b 4b 4b 4b 44 08 07 09 00 80 d2 52 80 80 00 00 20 00 00 48 45 02 01 b1 56 03 13 2f
+		39 00 07 c9 45 02 ff 05 24 01
+		39 00 0c d4 00 83 00 0e 07 00 c7 31 ff 20 f0
+		39 00 0c d7 d6 00 00 11 26 20 01 60 53 08 00
+		39 00 03 d9 68 00
+		39 00 27 f9 7f 60 48 3e 3c 2c 45 2c 32 30 30 4e 3e 46 38 36 28 18 00 7f 60 48 3e 3c 2c 45 2c 32 30 30 4e 3e 46 38 36 28 18 00
+		15 00 02 d5 06
+		15 00 02 f8 08
+		15 64 02 d5 00
+		05 78 01 11
+		05 14 01 29
+	];
+
+	/* 沿用 EVB 的 `timing0` 节点名 ⇒ 直接覆盖，避免 display-timings 里多出一个
+	 * 1080x1920 的假模式。EVB 原来的 dsi1_timing0 标签仍然指向这个节点。 */
+	display-timings {
+		native-mode = <&panel_timing0>;
+
+		panel_timing0: timing0 {
+			clock-frequency = <52280000>;
+			hactive = <1024>;
+			vactive = <600>;
+			hfront-porch = <160>;
+			hback-porch = <160>;
+			hsync-len = <24>;
+			vfront-porch = <12>;
+			vback-porch = <23>;
+			vsync-len = <2>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <0>;
+			pixelclk-active = <0>;
+		};
+	};
+};
