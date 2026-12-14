@@ -47,11 +47,14 @@ void AiCameraView::tick()
     // ★ 2026-12-09：原来只读 lastFrame()，但 g_lastFrame 只在 grabFrame() 里更新 →
     //   取景停在上一帧（v11 实测"视频卡死"）。这里在"有可复用帧"（预热流在跑 /
     //   视频页开着）时主动 grabFrame()：读 jpg 或内存拷贝，非阻塞，不会冷抓。
-    QImage f;
-    if (AiVision::hasReusableFrame())
-        f = AiVision::grabFrame();
-    else
-        f = AiVision::lastFrame();
+    // ★ 2026-12-14：取景按**显示尺寸**取帧（原来按 640×1080 全尺寸解码 + 旋转，
+    //   8 fps 下单帧约 26 ms 全压在 GUI 线程，现场就是"取景框卡卡的"）。
+    //   取 2 倍显示宽度即可（160 宽的框 → 320），够清晰又不浪费。
+    const int maxW = qMax(160, int(width() * 2));
+    QImage f = AiVision::grabPreviewFrameForSource(
+        qEnvironmentVariable("DDCJ_AI_SOURCE"), maxW);
+    if (f.isNull())
+        f = AiVision::lastFrame();      // 预热没在跑时退回最近一帧（可能仍是全尺寸）
 
     // K27：取景层先按单调帧龄过期，再决定是否采用新图。
     //   重复 cacheKey 只表示"同一张图"，不能刷新最后新帧时间；空帧也不能保留旧图。

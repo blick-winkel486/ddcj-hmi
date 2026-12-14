@@ -223,6 +223,11 @@ PageBase {
 
         property string msg: ""
         property bool   busy: false
+        // ★ 2026-12-14：**只表示"管理员认证已通过"这一个事实**，不再拿它当输入框的
+        //   使能条件。原因：认证的唯一入口是「采集并保存」按钮，而那个按钮又要求
+        //   先填姓名 —— 首次进本页时输入框禁用、填不了字、按钮也就永远不可点，
+        //   形成死锁（只有先做过删除/改角色认证、page.writeAuthorized 为真时才"碰巧能用"）。
+        //   正确口径：姓名/角色可以随便填，真正的门槛在**写库**那一步（点按钮才发起认证）。
         property bool   writeAuthorized: false
         // 取景预览的状态：wait（等画面）/ ready（有画面，可采）/ noface / ok / fail
         //   ready 由 CameraPreview 自己从"有帧"推出，这里只管业务结果
@@ -251,7 +256,7 @@ PageBase {
             Label { text: "录入人脸"; font.pixelSize: 18; font.bold: true; color: Theme.ink
                     horizontalAlignment: Text.AlignHCenter; width: parent.width }
             Label { text: enrollDlg.writeAuthorized ? "管理员认证已通过，请正对摄像头采集新人员"
-                      : "请先完成管理员认证，再填写姓名与角色"; font.pixelSize: 13; color: Theme.ink3
+                      : "填写姓名与角色后点「采集并保存」，会先要求管理员认证"; font.pixelSize: 13; color: Theme.ink3
                     horizontalAlignment: Text.AlignHCenter; width: parent.width }
             // ★ 2026-12-04：取景预览。以前这里只有"未检测到人脸"一句，
             //   用户不知道自己在画面里的位置，只能盲试 —— 这是本次最主要的问题。
@@ -300,7 +305,8 @@ PageBase {
             }
             Input {
                 id: nameInput; width: parent.width; height: 46
-                enabled: enrollDlg.writeAuthorized && !enrollDlg.busy
+                // 允许先填：写库门槛在按钮那一步（requestFaceWriteAuth），不在打字这一步
+                enabled: !enrollDlg.busy
                 placeholderText: "英文名 / 人员编号"
                 maximumLength: 40
                 font.pixelSize: 16; horizontalAlignment: Text.AlignHCenter
@@ -310,7 +316,7 @@ PageBase {
             }
             Select {
                 id: roleBox; width: parent.width; height: 52
-                enabled: enrollDlg.writeAuthorized && !enrollDlg.busy
+                enabled: !enrollDlg.busy
                 model: ["管理员", "运维"]
                 // 界面显示中文，入库存 operator/admin（与 FaceStore/审计口径一致）
                 property var codes: ["admin", "operator"]
@@ -323,7 +329,8 @@ PageBase {
             }
             Btn {
                 text: enrollDlg.busy ? "采集中…" : "采集并保存"
-                enabled: enrollDlg.writeAuthorized && !enrollDlg.busy && nameInput.text.trim().length > 0
+                // 只要有姓名就能点 —— 点下去先弹管理员认证，认证过了才真正采/写
+                enabled: !enrollDlg.busy && nameInput.text.trim().length > 0
                 width: parent.width; height: 52   // 容器是普通 Column，Layout.* 无效，直接写 height
                 variant: "primary"; tone: Theme.primaryFill; fs: 15
                 onClicked: {

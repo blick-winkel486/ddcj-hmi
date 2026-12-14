@@ -99,6 +99,14 @@ public:
     static bool   hasReusableFrameFor(const QString& source);
     static QImage lastFrameFor(const QString& source);
 
+    // ★ 2026-12-14：**取景专用**入口 —— 只读"便宜"来源，并直接按 maxWidth 缩放解码。
+    //   背景：预热流写的是 640×1080 JPEG（AI 要这个分辨率），而取景框只有 160×270。
+    //   原来每帧都按全尺寸解码 + 180° 旋转 + 绘制缩放，三步全在 GUI 线程，
+    //   8 fps 下单帧约 26 ms ≈ 吃掉主线程 20% —— 现场观感就是"取景框卡卡的"。
+    //   按显示尺寸解码（QImageReader::setScaledSize，JPEG 走 DCT 缩放，又快又不太糊），
+    //   三步都小一个量级。失败返回空（调用方退回 lastFrame）。
+    static QImage grabPreviewFrameForSource(const QString& source, int maxWidth);
+
     // ★ 2026-11-02：最近一次真正取到的画面（给认证弹层显示"摄像头看到的是什么"）。
     //   起因：弹层中央原来只有个方块+符号，用户根本不知道摄像头对着哪、
     //   自己的脸在不在框里、有没有背光 —— 刷脸失败 90% 是"人没站对"，

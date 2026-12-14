@@ -16,6 +16,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>      // ★ 2026-12-14：取景按显示尺寸缩放解码
 #include <QProcess>
 #include <QStandardPaths>
 #include <QDebug>
@@ -636,7 +637,10 @@ void AiVision::stopWarm(int fps)
 }
 
 // 读某个预热目录里最新的一张（纯文件 IO，调用方负责不持锁，避免挡住取帧）
-static QImage readLatestJpg(const QString &dir, int rotate, qint64* capturedAtMs)
+// ★ 2026-12-14：加 maxWidth —— 取景只要 160×270，没必要按 640×1080 全尺寸解码。
+//   maxWidth<=0 表示"按原尺寸"（AI 取帧仍走这条，行为不变）。
+static QImage readLatestJpg(const QString &dir, int rotate, qint64* capturedAtMs,
+                            int maxWidth = 0)
 {
     if (capturedAtMs) *capturedAtMs = 0;
     if (dir.isEmpty()) return QImage();
@@ -663,18 +667,30 @@ static QImage readLatestJpg(const QString &dir, int rotate, qint64* capturedAtMs
     static int     cacheRotate = 0;
     static QImage  cacheImg;
 
-    const QString key = QStringLiteral("%1|%2|%3")
+    const QString key = QStringLiteral("%1|%2|%3|w%4")
                             .arg(fi.absoluteFilePath())
                             .arg(fi.size())
-                            .arg(fi.lastModified().toMSecsSinceEpoch());
+                            .arg(fi.lastModified().toMSecsSinceEpoch())
+                            .arg(maxWidth);
     const int norm = ((rotate % 360) + 360) % 360;
     {
         QMutexLocker lk(&cacheMx);
         if (key == cacheKey && norm == cacheRotate && !cacheImg.isNull())
             return cacheImg;
     }
-    QImage img(fi.absoluteFilePath());
-    if (img.isNull()) return QImage();   // 读到半截文件：本轮按“无新帧”处理
+    QImage img;
+    {
+        QImageReader rd(fi.absoluteFilePath());
+        if (maxWidth > 0) {
+            const QSize orig = rd.size();
+            if (orig.isValid() && orig.width() > maxWidth) {
+                const int h = qMax(1, int(qint64(orig.height()) * maxWidth / orig.width()));
+                rd.setScaledSize(QSize(maxWidth, h));   // JPEG 走 DCT 缩放，比读全再缩快得多
+            }
+        }
+        img = rd.read();
+    }
+    if (img.isNull()) return QImage();   // 读到半截文件：本轮按"无新帧"处理
     if (norm == 180) img = img.transformed(QTransform().rotate(180));
     {
         QMutexLocker lk(&cacheMx);
@@ -688,7 +704,8 @@ static QImage readLatestJpg(const QString &dir, int rotate, qint64* capturedAtMs
 // 预热流在跑且源匹配时，取它写下的最新一帧。
 // 锁只用来读"状态 + 目录"，解码放到锁外 —— 取帧在后台线程，不能因为一次 JPEG 解码
 // 把主线程的 startWarm/stopWarm 按住。
-static bool warmFrameFor(const QString &rawSrc, QImage *out, qint64* capturedAtMs)
+static bool warmFrameFor(const QString &rawSrc, QImage *out, qint64* capturedAtMs,
+                         int maxWidth = 0)
 {
     const QString src = aiframe::canonicalAiSource(rawSrc);
     QString dir;
@@ -699,7 +716,7 @@ static bool warmFrameFor(const QString &rawSrc, QImage *out, qint64* capturedAtM
             return false;
         dir = aiCtx().m_warmDir;
     }
-    *out = readLatestJpg(dir, rotationForSource(src), capturedAtMs);
+    *out = readLatestJpg(dir, rotationForSource(src), capturedAtMs, maxWidth);
     // ★ G-016（2026-12-09）：读到新鲜一帧才算"成功"，复位重启退避 ——
     //   "进程起起来了"不算（设备被占时进程活着但永不出图，那时退避应继续爬升）。
     if (!out->isNull()) {
@@ -900,6 +917,27 @@ QImage AiVision::lastFrameFor(const QString& source)
     Q_UNUSED(source);
     QMutexLocker lk(&aiCtx().m_frameMx);
     return aiCtx().m_lastFrame;
+}
+
+// ★ 2026-12-14：取景专用（缩放解码）。只在 GUI 线程调用，且绝不冷抓。
+QImage AiVision::grabPreviewFrameForSource(const QString& source, int maxWidth)
+{
+    const QString src = aiframe::canonicalAiSource(source);
+
+    // ① 预热流（弹层打开期间一直在跑）—— 按显示尺寸解码
+    QImage img;
+    if (warmFrameFor(src, &img, nullptr, maxWidth) && !img.isNull())
+        return img;
+
+    // ② 视频页开着：复用它的内存帧（640×360，已经比全尺寸小）
+    const QString url = aiframe::ipcUrlForSource(src);
+    if (!url.isEmpty() && VideoView::isRegistered(url)) {
+        QImage f = VideoView::frameForSource(url);
+        if (!f.isNull() && maxWidth > 0 && f.width() > maxWidth)
+            f = f.scaledToWidth(maxWidth, Qt::SmoothTransformation);
+        return f;
+    }
+    return QImage();
 }
 
 // ★ G-071（2026-12-09）：三个入口的语义边界：
