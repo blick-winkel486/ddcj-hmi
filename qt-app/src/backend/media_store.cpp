@@ -8,6 +8,7 @@
 #include "backend_util.h"
 #include "media_files.h"
 #include "media_logic.h"
+#include "media_pipeline.h"   // ★ 2026-12-14：分段 location 含 %02d，只能拼接不能进 arg()
 #include "rec_validity.h"    // ★ K29：录像/抽帧产物有效性判据（纯逻辑，可单测）
 #include "rec_session.h"     // ★ K28：活动会话路径契约（纯逻辑，可单测）
 #include "videoview.h"
@@ -610,22 +611,17 @@ static int recordSegmentSec()
     return 60;
 }
 
-// <stem>.mp4 → <stem>_%02d.mp4（splitmuxsink 的段号从 00 起）
+// ★ 2026-12-14：segmentLocation() / recordSink() 已抽到 media_pipeline.h
+//   （纯函数，带 %02d 的分段 location 绝不能进 .arg() 模板 —— 真板上把 120 s
+//    录像写成了 3.5 s，见该头文件开头的缺陷说明）。这里只留薄封装，按原名用。
 static QString segmentLocation(const QString& path)
 {
-    const int dot = path.lastIndexOf(QLatin1Char('.'));
-    const QString base = dot > 0 ? path.left(dot) : path;
-    return base + QStringLiteral("_%02d.mp4");
+    return media_pipeline::segmentLocation(path);
 }
 
-// 管线末端：单文件 mp4mux+filesink，或 splitmuxsink 限时分段。
 static QString recordSink(const QString& location, int segSec)
 {
-    if (segSec <= 0)
-        return QStringLiteral("mp4mux ! filesink location=%1").arg(location);
-    return QStringLiteral("splitmuxsink location=%1 max-size-time=%2 muxer=mp4mux")
-        .arg(location)
-        .arg(qint64(segSec) * 1000000000LL);
+    return media_pipeline::recordSink(location, segSec);
 }
 
 // 编码器探测结果：后台线程写、主线程读，一把锁护住这三个量。
@@ -1126,12 +1122,21 @@ void MediaStore::startEventRecord(int channel, const QString& reason) {
     const bool segmented = recordSegmentSec() > 0;
     QString path = dir + QLatin1Char('/') + stem + QStringLiteral(".mp4");
     if (segmented) {
-        for (int k = 2; k < 10; ++k) {
-            const QString s = stem + QStringLiteral("_%1").arg(k);
-            if (QDir(dir).entryList(QStringList{s + QStringLiteral("_*.mp4")},
-                                    QDir::Files).isEmpty()) {
-                path = dir + QLatin1Char('/') + s + QStringLiteral(".mp4");
-                break;
+        // ★ 2026-12-14：原实现无条件从 k=2 起试，于是每场录像都白带一个 `_2`，
+        //   文件名长成 `操作录像_x_通道1_20261214_131635_2_00.mp4`，看着像"第 2 场"。
+        //   改成先试无后缀，只有真撞名才加 `_2/_3…`。
+        const bool taken = !QDir(dir)
+                                .entryList(QStringList{stem + QStringLiteral("_*.mp4")},
+                                           QDir::Files)
+                                .isEmpty();
+        if (taken) {
+            for (int k = 2; k < 10; ++k) {
+                const QString s = stem + QStringLiteral("_%1").arg(k);
+                if (QDir(dir).entryList(QStringList{s + QStringLiteral("_*.mp4")},
+                                        QDir::Files).isEmpty()) {
+                    path = dir + QLatin1Char('/') + s + QStringLiteral(".mp4");
+                    break;
+                }
             }
         }
     } else {
@@ -1172,8 +1177,11 @@ void MediaStore::startEventRecord(int channel, const QString& reason) {
     connect(t, &QTimer::timeout, this, [this, channel, reason]() { finishRecord(channel, reason); });
     m_recTimers[channel] = t;
     t->start(secs * 1000);
+    // ★ 2026-12-14：分段时长原来写死 "分段 60s"，DDCJ_REC_SEG_SEC 改了日志也不变
+    //   （真板用 10 s 分段验证时，同一场录像里 GStreamer 行印 10 s、这行印 60 s）。
     qInfo() << "[录像] 开始:" << reason << "通道" << channel << "时长" << secs << "s"
-            << (segmented ? "分段 60s" : "单文件")
+            << (segmented ? QStringLiteral("分段 %1s").arg(recordSegmentSec())
+                          : QStringLiteral("单文件"))
             << (sim ? "（测试画面，未接 IPC）" : "（真 IPC）");
 
     if (sim && !m_recWarned) {
@@ -1307,14 +1315,41 @@ void MediaStore::registerRecording(int channel, const QStringList& parts, bool s
                    << "exitCode=" << exitCode << "crashed=" << crashed
                    << "残缺段数" << incompleteCnt << "原因" << firstIncompleteLabel;
     }
+    // ★ 2026-12-14：时长按**段文件**算，不再拿墙钟冒充"实测"。
+    //   原实现打印的是墙钟（ms）：于是"分段文件名被污染→每段覆盖→只剩 3.5 s"
+    //   在日志里显示成"实测时长 120.0 s、exitCode=0"，缺陷完全被掩盖。
+    qint64 durMs = 0;
+    int unparsedCnt = 0;
+    for (const QString& p : valid) {
+        const qint64 d = media_pipeline::mp4DurationMs(p);
+        if (d < 0) ++unparsedCnt; else durMs += d;
+    }
+    const bool durKnown = (unparsedCnt == 0);
+
     qInfo() << "[录像] 落盘:" << valid.size() << "段 共"
             << (totalBytes >= 1048576 ? QStringLiteral("%1 MB").arg(totalBytes / 1048576.0, 0, 'f', 1)
                                       : QStringLiteral("%1 KB").arg(totalBytes / 1024))
             << "(" << reason << ")"
-            << "实测时长" << QString::number(ms / 1000.0, 'f', 1) << "s"
+            << "段文件时长" << QString::number(durMs / 1000.0, 'f', 1) << "s"
+            << (durKnown ? QString()
+                         : QStringLiteral("（%1 段读不出时长，墙钟 %2 s）")
+                               .arg(unparsedCnt).arg(ms / 1000.0, 0, 'f', 1))
             << "累计" << m_totalRecMB << "MB"
             << "首段" << QFileInfo(valid.first()).fileName()
             << QStringLiteral(" exitCode=%1 crashed=%2").arg(exitCode).arg(crashed);
+
+    // ★ 2026-12-14：段文件时长不足墙钟一半 → 内容确实丢了，必须当场说出来。
+    //   这条护栏本可以提前发现"分段覆盖只剩 3.5 s"那类缺陷（当时只有绿灯日志）。
+    if (durKnown && ms > 0 && durMs * 2 < ms) {
+        emit userNotify(QStringLiteral("录像（通道 %1）时长异常：段文件只有 %2 s，"
+                                       "计划 %3 s；请检查分段配置与存储")
+                            .arg(channel)
+                            .arg(durMs / 1000.0, 0, 'f', 1)
+                            .arg(ms / 1000.0, 0, 'f', 1), false);
+        qWarning() << "[录像] 时长异常: 通道" << channel
+                   << "段文件" << durMs << "ms" << "墙钟" << ms << "ms"
+                   << "段数" << valid.size();
+    }
 }
 
 // 保留策略：① 段数 ≤12；② 总容量 ≤ kMaxRecordMB；超出则从最旧录像开始循环覆盖

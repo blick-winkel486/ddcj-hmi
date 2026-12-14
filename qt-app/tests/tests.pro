@@ -65,6 +65,7 @@ HEADERS += \
     ../src/backend/path_safety.h \
     ../src/backend/facestore.h \
     ../src/backend/media_logic.h \
+    ../src/backend/media_pipeline.h \
     ../src/backend/write_state.h \
     ../src/backend/record_store.h \
     ../src/backend/optrace.h \

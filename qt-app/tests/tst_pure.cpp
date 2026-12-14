@@ -39,6 +39,7 @@
 #include "modbus_manager.h"
 #include "optrace.h"
 #include "media_logic.h"
+#include "media_pipeline.h"
 #include "media_files.h"
 #include "param_draft.h"
 #include "path_safety.h"
@@ -3314,6 +3315,118 @@ private slots:
                 QVERIFY(label(v, k).isEmpty());
             }
         }
+    }
+
+    // ---------------- 2026-12-14 分段录像文件名/时长（真板 P0） ----------------
+    // 原缺陷：分段 location 里带 splitmuxsink 的段号占位符 `%02d`，却先塞进
+    //   "... location=%1 max-size-time=%2 ..." 模板再 .arg()。Qt 的 arg() 认
+    //   `%02` 为"第 2 个占位符"，把它替换成 max-size-time=60000000000，
+    //   文件名变成 `<stem>_60000000000d.mp4`；段号占位符消失 → 每段写同一文件、
+    //   后段覆盖前段，120 s 操作录像只剩末尾 3.5 s（应用还按墙钟报 120.0 s）。
+    // 板上对照（同一路 IPC，6 s 一段、录 14 s）：
+    //   带 %02d → 3 段 5.96/4.00/3.80 s；不带 → 1 个 3.736 s 的文件。
+    void recordPipelineNaming()
+    {
+        using namespace media_pipeline;
+
+        // ① 段号占位符必须原样保留
+        QCOMPARE(segmentLocation(QStringLiteral("/data/record/操作录像_x_2.mp4")),
+                 QStringLiteral("/data/record/操作录像_x_2_%02d.mp4"));
+        // 没有扩展名 / 以点开头的隐藏名也不该把目录名当扩展名切掉
+        QCOMPARE(segmentLocation(QStringLiteral("/data/record/noext")),
+                 QStringLiteral("/data/record/noext_%02d.mp4"));
+        QCOMPARE(segmentLocation(QStringLiteral("/data/record/.hidden")),
+                 QStringLiteral("/data/record/.hidden_%02d.mp4"));
+
+        // ② ★ 核心回归：分段 sink 里 %02d 必须活着，且 max-size-time 不能顶进文件名
+        const QString sink = recordSink(QStringLiteral("/data/record/a_2_%02d.mp4"), 60);
+        QVERIFY2(sink.contains(QStringLiteral("%02d")),
+                 qPrintable(QStringLiteral("段号占位符被吃掉: ") + sink));
+        QVERIFY2(!sink.contains(QStringLiteral("60000000000d")),
+                 qPrintable(QStringLiteral("max-size-time 顶进了文件名: ") + sink));
+        QCOMPARE(sink, QStringLiteral("splitmuxsink location=/data/record/a_2_%02d.mp4"
+                                      " max-size-time=60000000000 muxer=mp4mux"));
+
+        // ③ 关掉分段（DDCJ_REC_SEG_SEC=0）走单文件，路径里的 % 也不该被解析
+        QCOMPARE(recordSink(QStringLiteral("/d/v.mp4"), 0),
+                 QStringLiteral("mp4mux ! filesink location=/d/v.mp4"));
+        QCOMPARE(recordSink(QStringLiteral("/d/%1.mp4"), 0),
+                 QStringLiteral("mp4mux ! filesink location=/d/%1.mp4"));
+
+        // ④ 段长换算：秒 → 纳秒
+        QVERIFY(recordSink(QStringLiteral("/d/v_%02d.mp4"), 6)
+                    .contains(QStringLiteral("max-size-time=6000000000")));
+        QVERIFY(recordSink(QStringLiteral("/d/v_%02d.mp4"), 600)
+                    .contains(QStringLiteral("max-size-time=600000000000")));
+
+        // ⑤ mp4DurationMs：合成一个 moov/mvhd，读回真实时长
+        auto be32 = [](quint32 v) {
+            QByteArray b(4, '\0');
+            for (int i = 0; i < 4; ++i) b[i] = char((v >> (24 - 8 * i)) & 0xFF);
+            return b;
+        };
+        // ftyp（16 B）+ moov{ mvhd(version0, timescale=1000, duration=3500) }
+        QByteArray mvhd;
+        mvhd += be32(28);                      // box size = 8 + 20 内容
+        mvhd += QByteArrayLiteral("mvhd");
+        mvhd += QByteArrayLiteral("\0\0\0\0"); // version + flags
+        mvhd += be32(0) + be32(0);             // creation + modification
+        mvhd += be32(1000);                    // timescale
+        mvhd += be32(3500);                    // duration = 3.5 s
+
+        QByteArray mp4;
+        mp4 += be32(16);                       // ftyp
+        mp4 += QByteArrayLiteral("ftyp") + QByteArrayLiteral("isom") + be32(0);
+        const qint32 moovSize = 8 + mvhd.size();
+        mp4 += be32(quint32(moovSize)) + QByteArrayLiteral("moov") + mvhd;
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString p = dir.filePath(QStringLiteral("seg.mp4"));
+        {
+            QFile f(p);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(mp4);
+        }
+        QCOMPARE(mp4DurationMs(p), qint64(3500));
+
+        // ⑥ 认不出来时必须是 -1（调用方据此退回墙钟），不能返回 0 冒充"零长度录像"
+        QCOMPARE(mp4DurationMs(dir.filePath(QStringLiteral("nope.mp4"))), qint64(-1));
+        {
+            QFile f(dir.filePath(QStringLiteral("garbage.mp4")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(64, 'x'));
+        }
+        QCOMPARE(mp4DurationMs(dir.filePath(QStringLiteral("garbage.mp4"))), qint64(-1));
+        // 有 ftyp 但无 moov（正是"没写 moov 的坏 mp4"）
+        {
+            QFile f(dir.filePath(QStringLiteral("nomoov.mp4")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(be32(16) + QByteArrayLiteral("ftyp") + QByteArrayLiteral("isom") + be32(0));
+        }
+        QCOMPARE(mp4DurationMs(dir.filePath(QStringLiteral("nomoov.mp4"))), qint64(-1));
+
+        // ⑦ 真实布局：gst mp4mux 把 moov 写在**文件尾**，前面是几十 MB 的 mdat。
+        //   单段 60 s≈几十 MB，只读开头必然找不到 moov —— 必须能走尾段扫。
+        QByteArray bigMp4;
+        bigMp4 += be32(16) + QByteArrayLiteral("ftyp") + QByteArrayLiteral("isom") + be32(0);
+        const qint64 fillerLen = 1200 * 1024;            // 1.2 MB，超过头段 1 MB 上限
+        bigMp4 += be32(quint32(8 + fillerLen)) + QByteArrayLiteral("mdat");
+        bigMp4 += QByteArray(int(fillerLen), '\0');
+        QByteArray mvhd2;
+        mvhd2 += be32(28) + QByteArrayLiteral("mvhd");
+        mvhd2 += QByteArrayLiteral("\0\0\0\0");
+        mvhd2 += be32(0) + be32(0);
+        mvhd2 += be32(1000) + be32(60000);               // 60 s
+        bigMp4 += be32(quint32(8 + mvhd2.size())) + QByteArrayLiteral("moov") + mvhd2;
+
+        const QString big = dir.filePath(QStringLiteral("tail_moov.mp4"));
+        {
+            QFile f(big);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(bigMp4);
+        }
+        QCOMPARE(mp4DurationMs(big), qint64(60000));
     }
 
     // ---------------- 第二轮审计 K28 活动会话路径契约 ----------------
