@@ -7,6 +7,17 @@ autoconnect=true
 autoconnect-priority=10
 
 [ethernet]
+# ★ 2026-12-14 真板实测：**千兆不通、百兆通**，必须钉百兆。
+#   现象：与千兆交换机自动协商成 1000Mbps/Full 后，link up 但**一个数据帧都收不到**
+#     （`ip -s link show eth0` 的 RX packets 恒为 1~2，ARP 全 INCOMPLETE，相机不可达）；
+#     钉成 100Mbps/Full 后立刻正常，且持续取流 40 s 收包稳定增长（13MB → 24MB）。
+#   注意：改完速率必须让**链路真正重新协商**（`ip link set eth0 down/up` 或重连），
+#     只 `nmcli con up` 有时 PHY 不重训，会停在"显示 100M 但没流量"的假死状态。
+#   代价：无。柜内 2 路相机本就是百兆，两路主码流合计 ≈ 4.3 Mbps。
+#   待查（硬件侧）：RGMII 时序延时 / PHY IO 电压 / T1 中心抽头 —— 都在"百兆能跑、
+#     千兆不出数据"的典型嫌疑里；跑通千兆后删掉这两行即可。见 reference §17。
+speed=100
+duplex=full
 
 [ipv4]
 # 柜内 IPC 段：相机是静态地址（实测 192.168.1.20 / .21），交换机上没有 DHCP。

@@ -32,6 +32,12 @@ import sys
 #   touch/rkaiq 等 12-04 增量），这些文件在基线里已存在，必须 unlink 才能换新。
 OVERWRITE = [
     "/etc/localtime",
+    # ★ 2026-12-14（v20 回归）：/etc/timezone 原来只进了 staging 白名单、**没进本列表**。
+    #   基线 rootfs 里已有 /etc/timezone（Etc/UTC），debugfs write 遇到已存在文件**
+    #   静默跳过** → 烧 v20 后 /etc/localtime 是 Asia/Shanghai（561 B，对），
+    #   但 /etc/timezone 仍是 Etc/UTC：`timedatectl` 显示 UTC、读 /etc/timezone 的
+    #   程序与界面时区判定都不对。凡是"基线里已存在"的定制文件，都必须列在这里。
+    "/etc/timezone",
     "/root/qt-app/ddcj_terminal",            # 每次交付都要换新应用，不能因“已存在”被跳过
     "/etc/systemd/system/ddcj-hmi.service",  # Modbus 端点随载体变（真板 ttyS1 / 开发板 ttyS4）
     "/etc/rc.local",                         # ★ ADB 断链修复：otg_mode host → peripheral
@@ -168,6 +174,24 @@ def main():
             print("  " + l)
     else:
         print("no error lines")
+
+    # ★ 2026-12-14（v20 踩到）：debugfs 的 write 遇到**已存在文件**只是静默跳过，
+    #   输出里不会报错，只在上面那些 "suspicious lines" 里混着一堆 mkdir 噪声。
+    #   于是 /etc/timezone 没进 OVERWRITE 就**悄悄没生效**（镜像里仍是 Etc/UTC），
+    #   直到烧完上板才发现。这里专门把"写文件被跳过"挑出来，作为显式 WARNING。
+    skipped = [l for l in out.splitlines()
+               if ("already exists" in l.lower() or "file exists" in l.lower())
+               and "creating directory" not in l.lower()
+               and "mkdir" not in l.lower()]
+    if skipped:
+        print("""
+  ⚠⚠ WARNING: %d 个写文件被跳过（目标里已存在）—— 这些定制**没有生效**：
+      解决办法：把对应路径加进本脚本的 OVERWRITE 列表（先 unlink 再写）。
+""" % len(skipped))
+        for l in skipped[:40]:
+            print("    " + l)
+    else:
+        print("✅ 无'文件已存在被跳过'的情况")
     return 0
 
 
