@@ -35,11 +35,18 @@ SINGLES=(
   "etc/rc.local"
   "etc/systemd/system/ddcj-hmi.service"
   "etc/systemd/system/ddcj-hmi.service.d/zzz-ai.conf"
+  # ★ 2026-12-14：柜内 IPC 自动发现（热插拔即插即显）
+  "etc/systemd/system/ddcj-ipc-discover.service"
+  "etc/systemd/system/ddcj-hmi.service.d/zzz-ipc-auto.conf"
+  "usr/local/bin/ddcj-ipc-discover.py"
+  "usr/local/bin/wait-ipc-env.sh"
   "etc/systemd/system/usb-mount-all.service"
   "etc/systemd/system/usb-mount@.service"
   "etc/systemd/system/usb-umount@.service"
   "etc/udev/rules.d/99-usb-automount.rules"
   "etc/NetworkManager/system-connections/eth1.nmconnection"
+  # ★ 2026-12-14：真板 eth0 固定 192.168.1.10/24（相机段无 DHCP）
+  "etc/NetworkManager/system-connections/eth0-cameras.nmconnection"
   "root/qt-app/ddcj_terminal"
   "root/qt-app/data/event_layout.json"
   "root/qt-app/data/op_layout.json"
@@ -146,6 +153,8 @@ WANTS="$OUT/etc/systemd/system/multi-user.target.wants"
 mkdir -p "$WANTS"
 ln -sfn "/etc/systemd/system/ddcj-hmi.service" "$WANTS/ddcj-hmi.service"
 ln -sfn "/etc/systemd/system/usb-mount-all.service" "$WANTS/usb-mount-all.service"
+# ★ 2026-12-14：IPC 自动发现守护开机自启（Before=ddcj-hmi，先发现再起应用）
+ln -sfn "/etc/systemd/system/ddcj-ipc-discover.service" "$WANTS/ddcj-ipc-discover.service"
 # ★ 2026-12-09 不启用 ddcj-usbgadget.service（RNDIS 网卡）：
 #   它同样往 fcc00000.dwc3 绑 gadget，与 adbd 抢同一个 UDC ——
 #   Type-C 固定是 UFP（烧录 + ADB），RNDIS 一起上会让 ADB 枚举掉线。

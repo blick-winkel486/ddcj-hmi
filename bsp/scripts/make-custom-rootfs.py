@@ -44,10 +44,36 @@ OVERWRITE = [
     # ★ 2026-12-11（v17）：/etc/iqfiles 是厂商 rootfs 自带的（原 IQ 290129 B，灰度），
     #   debugfs write 不覆盖已存在文件 —— 不 unlink 就会静默保留原灰度 IQ，彩色修复白做。
     "/etc/iqfiles/gc2053_default_JX8006.json",
+    # ★ 2026-12-14（v19）：柜内 IPC 自动发现 + 配置热加载。这几个文件在 v19 之前
+    #   的基线里不存在，列进来是为了后续版本能正常覆盖（同名即换新）。
+    "/etc/systemd/system/ddcj-ipc-discover.service",
+    "/etc/systemd/system/ddcj-hmi.service.d/zzz-ipc-auto.conf",
+    "/usr/local/bin/ddcj-ipc-discover.py",
+    "/usr/local/bin/wait-ipc-env.sh",
+    "/etc/NetworkManager/system-connections/eth0-cameras.nmconnection",
 ]
 
 # 需要 755 权限的文件
-EXECUTABLE = {"ddcj_terminal", "usb-mount.sh", "rc.local"}
+EXECUTABLE = {"ddcj_terminal", "usb-mount.sh", "rc.local",
+              "ddcj-ipc-discover.py", "wait-ipc-env.sh"}
+
+# 需要显式设权限的非可执行文件（名字 → 八进制 mode）
+# ★ 2026-12-14（v19）：payload 走 9p 进来时权限一律是 0777，debugfs 照抄会让
+#   systemd 报 "marked world-writable"、NetworkManager 报 "permissions are insecure"。
+#   unit/conf 给 0644，nmconnection 必须是 0600（NM 要求），否则钥匙串/连接被拒。
+MODES = {
+    "ddcj-hmi.service":                 0o644,
+    "ddcj-ipc-discover.service":        0o644,
+    "zzz-ai.conf":                      0o644,
+    "zzz-ipc-auto.conf":                0o644,
+    "usb-mount-all.service":            0o644,
+    "usb-mount@.service":               0o644,
+    "usb-umount@.service":              0o644,
+    "ddcj-usbgadget.service":           0o644,
+    "99-usb-automount.rules":           0o644,
+    "eth0-cameras.nmconnection":        0o600,
+    "eth1.nmconnection":                0o600,
+}
 
 # 需要建的符号链接： (链接路径, 指向的目标)
 # ⚠ debugfs 的 symlink 语法是  symlink <link_path> <target>  —— 顺序不要写反！
@@ -61,6 +87,9 @@ SYMLINKS = [
      "/etc/systemd/system/ddcj-hmi.service"),
     ("/etc/systemd/system/multi-user.target.wants/usb-mount-all.service",
      "/etc/systemd/system/usb-mount-all.service"),
+    # ★ 2026-12-14（v19）：IPC 自动发现守护开机自启
+    ("/etc/systemd/system/multi-user.target.wants/ddcj-ipc-discover.service",
+     "/etc/systemd/system/ddcj-ipc-discover.service"),
 ]
 
 
@@ -109,6 +138,8 @@ def main():
             cmds.append("write %s %s" % (src, dst))
             if f in EXECUTABLE:
                 cmds.append("sif %s mode 0100755" % dst)
+            elif f in MODES:
+                cmds.append("sif %s mode 0100%03o" % (dst, MODES[f]))
             nfiles += 1
 
     # 4) 符号链接

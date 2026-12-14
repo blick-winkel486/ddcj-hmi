@@ -1,0 +1,20 @@
+[connection]
+id=eth0-cameras
+uuid=a7c1f5e2-3b9d-4c67-9f21-8d4b6e0a1c33
+type=ethernet
+interface-name=eth0
+autoconnect=true
+autoconnect-priority=10
+
+[ethernet]
+
+[ipv4]
+# 柜内 IPC 段：相机是静态地址（实测 192.168.1.20 / .21），交换机上没有 DHCP。
+# 板子固定 .10，never-default 避免把默认路由抢到这条孤立网段上。
+method=manual
+address1=192.168.1.10/24
+never-default=true
+may-fail=false
+
+[ipv6]
+method=ignore
