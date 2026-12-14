@@ -61,6 +61,16 @@ struct AiContext {
     quint64          m_warmNextHandle = 1;
     int              m_warmFps = 0;              // 当前管道实际帧率（0 = 未启动）
 
+    // ★ 2026-12-14：MIPI 预热流改为**进程内 appsink**（不再落 JPEG、不再读回）。
+    //   原路径把帧写成 jpg 再由 GUI 线程读回解码，代价有两笔：
+    //     · multifilesink **每写一帧漏一个 fd**（板上实测 8 fps ≈ 8 个/秒，27 秒涨 241 个），
+    //       进程默认上限 1024 → 约 2 分钟就 EMFILE 崩溃重启，取景周期性卡死；
+    //     · 多一次 JPEG 编码 + 一次解码。
+    //   进程内以后两者一起消失。这里只存"最新一帧 + 它的单调时刻"，
+    //   读写都持 m_stateMx（沿用既有锁纪律，streaming 线程写、GUI/AI 线程读）。
+    QImage   m_warmFrame;
+    qint64   m_warmFrameAt = 0;                  // 该帧的单调毫秒；0 = 还没有帧
+
     QMutex m_frameMx;
     QImage m_lastFrame;        // 最近一次真正取到的画面（认证弹层显示）
 };

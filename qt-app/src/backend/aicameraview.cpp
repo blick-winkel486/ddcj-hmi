@@ -98,8 +98,13 @@ void AiCameraView::tick()
     const int maxW = qMax(160, int(width() * 2));
     QImage f = AiVision::grabPreviewFrameForSource(
         qEnvironmentVariable("DDCJ_AI_SOURCE"), maxW);
-    if (f.isNull())
+    if (f.isNull()) {
         f = AiVision::lastFrame();      // 预热没在跑时退回最近一帧（可能仍是全尺寸）
+        // ★ 2026-12-14：回退帧也要按显示尺寸缩 —— 否则偶发一张 640×1080 会触发
+        //   一次全尺寸绘制缩放（单帧 ~30 ms），观感就是"隔一会儿顿一下"。
+        if (!f.isNull() && maxW > 0 && f.width() > maxW)
+            f = f.scaledToWidth(maxW, Qt::SmoothTransformation);
+    }
     if (m_stats) {
         const qint64 ms = et.elapsed();
         m_workSumMs += ms;

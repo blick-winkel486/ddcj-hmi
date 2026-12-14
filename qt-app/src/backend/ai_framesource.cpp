@@ -31,6 +31,14 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+#ifdef DDCJ_HAVE_GST
+// ★ 2026-12-14：MIPI 预热流改进程内 appsink（照 videoview.cpp 的做法，
+//   不依赖任何 Qt 的 GStreamer 封装；板上 libgstapp/gst.h 齐备）。
+#include <gst/gst.h>
+#include <gst/app/gstappsink.h>
+#include <gst/video/video.h>
+#endif
+
 // ★ G-037（2026-12-10，阶段二）：本文件承接从 aivision.cpp 迁出的“帧源 / 预热流”实现：
 //   · 来源解析（本地图片 / IPC RTSP / V4L2 设备节点、旋转口径）
 //   · 冷抓一帧（gst-launch-1.0 + QProcess）
@@ -293,6 +301,133 @@ QPointer<QProcess> g_warmRetiring; // 已 kill、等待 finished 的旧进程（
 bool startWarmPipe(const QString& src, int fps);
 void stopWarmPipe();               // 定义在下方；fd 护栏要主动重启时用
 
+#ifdef DDCJ_HAVE_GST
+// ============================================================
+// 进程内预热管线（仅 MIPI / v4l2；IPC/RTSP 仍走原来的子进程路径）
+// ------------------------------------------------------------
+// 为什么改：原来 gst-launch 子进程把帧写成 jpg，GUI 线程再读回解码。代价是
+//   ① multifilesink 每写一帧漏一个 fd（8 fps ≈ 8 个/秒，默认上限 1024 → 约 2 分钟崩）；
+//   ② 多一次 JPEG 编码 + 一次解码。
+// 现在帧从 appsink 直接进内存，两者一起消失。
+// 线程：new-sample 在 streaming 线程触发，写 m_warmFrame 时持 m_stateMx；
+//   读取方持同一把锁取快照，再在锁外缩放。
+// ============================================================
+GstElement* g_warmPipe = nullptr;
+GstElement* g_warmSink = nullptr;
+QString     g_warmRotSrc;          // 旋转口径与"读 jpg"那条路共用 rotationForSource()
+quint64     g_warmLeaseToken = 0;  // 设备租约随管线生命周期
+
+static GstFlowReturn onWarmSample(GstAppSink* sink, gpointer)
+{
+    GstSample* s = gst_app_sink_pull_sample(sink);
+    if (!s) return GST_FLOW_OK;
+    GstBuffer* buf = gst_sample_get_buffer(s);
+    GstCaps* caps = gst_sample_get_caps(s);
+    GstMapInfo map;
+    if (buf && caps && gst_buffer_map(buf, &map, GST_MAP_READ)) {
+        GstVideoInfo vi;
+        if (gst_video_info_from_caps(&vi, caps)) {
+            const int w = GST_VIDEO_INFO_WIDTH(&vi);
+            const int h = GST_VIDEO_INFO_HEIGHT(&vi);
+            const int stride = GST_VIDEO_INFO_PLANE_STRIDE(&vi, 0);
+            if (w > 0 && h > 0 && stride >= w * 3
+                && map.size >= guint64(stride) * guint64(h)) {
+                // 映射内存随即失效 → 必须深拷贝（640×1080×3 ≈ 2 MB/帧）
+                const QImage view(map.data, w, h, stride, QImage::Format_RGB888);
+                QImage copy = view.copy();
+                const int rot = ((rotationForSource(g_warmRotSrc) % 360) + 360) % 360;
+                if (rot == 180) copy = copy.transformed(QTransform().rotate(180));
+                QMutexLocker lk(&aiCtx().m_stateMx);
+                aiCtx().m_warmFrame = copy;
+                aiCtx().m_warmFrameAt = frame_watch::monotonicMs();
+            }
+        }
+        gst_buffer_unmap(buf, &map);
+    }
+    gst_sample_unref(s);
+    return GST_FLOW_OK;
+}
+
+static void stopWarmPipeInProcess()
+{
+    if (g_warmSink) {
+        gst_app_sink_set_emit_signals(GST_APP_SINK(g_warmSink), FALSE);
+        gst_object_unref(g_warmSink);
+        g_warmSink = nullptr;
+    }
+    if (g_warmPipe) {
+        gst_element_set_state(g_warmPipe, GST_STATE_NULL);
+        gst_object_unref(g_warmPipe);
+        g_warmPipe = nullptr;
+    }
+    if (g_warmLeaseToken) {
+        ai_device::deviceLeaseRegistry().release(g_warmLeaseToken);
+        g_warmLeaseToken = 0;
+    }
+    {
+        QMutexLocker lk(&aiCtx().m_stateMx);
+        aiCtx().m_warmActive = false;
+        aiCtx().m_warmFrameAt = 0;   // 图仍保留（重启期间取景停上一帧），但标记失效
+    }
+    qInfo() << "[AI] 预热（进程内）已停止";
+}
+
+static bool startWarmPipeInProcess(const QString& canonical, const QString& device, int fps)
+{
+    if (g_warmPipe || g_warmSink) stopWarmPipeInProcess();
+    if (!gst_is_initialized()) gst_init(nullptr, nullptr);
+
+    // 与"子进程 + jpg"同口径：ISP 全幅 1920×1080 → 中间 640×1080 竖裁 → 限帧率 → RGB
+    const QString desc = QStringLiteral(
+        "v4l2src device=%1 io-mode=4 ! videoconvert"
+        " ! video/x-raw,width=1920,height=1080"
+        " ! videocrop left=640 right=640"
+        " ! videorate ! video/x-raw,framerate=%2/1"
+        " ! videoconvert ! video/x-raw,format=RGB"
+        " ! appsink name=ddcjwarm emit-signals=true max-buffers=1 drop=true sync=false")
+        .arg(device).arg(fps > 0 ? fps : 15);
+
+    GError* err = nullptr;
+    GstElement* pipe = gst_parse_launch(desc.toUtf8().constData(), &err);
+    if (!pipe || err) {
+        qWarning().noquote() << "[AI] 预热（进程内）gst_parse_launch 失败:"
+                             << (err ? QString::fromUtf8(err->message) : QStringLiteral("pipe=null"))
+                             << desc;
+        if (err) g_error_free(err);
+        if (pipe) gst_object_unref(pipe);
+        return false;
+    }
+    GstElement* sink = gst_bin_get_by_name(GST_BIN(pipe), "ddcjwarm");
+    if (!sink) {
+        qWarning() << "[AI] 预热（进程内）找不到 appsink 元素";
+        gst_element_set_state(pipe, GST_STATE_NULL);
+        gst_object_unref(pipe);
+        return false;
+    }
+    g_warmRotSrc = canonical;
+    g_signal_connect(sink, "new-sample", G_CALLBACK(onWarmSample), nullptr);
+    if (gst_element_set_state(pipe, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE) {
+        qWarning() << "[AI] 预热（进程内）切 PLAYING 失败（设备被占？）";
+        gst_object_unref(sink);
+        gst_element_set_state(pipe, GST_STATE_NULL);
+        gst_object_unref(pipe);
+        return false;
+    }
+    g_warmPipe = pipe;
+    g_warmSink = sink;
+    {
+        QMutexLocker lk(&aiCtx().m_stateMx);
+        aiCtx().m_warmActive = true;
+        aiCtx().m_warmSrc = canonical;
+        aiCtx().m_warmDir.clear();     // 进程内不落盘
+        aiCtx().m_warmFps = fps > 0 ? fps : 15;
+    }
+    qInfo().noquote() << QStringLiteral("[AI] 预热抓帧已请求（进程内 appsink）: %1 %2 fps")
+                             .arg(canonical).arg(fps > 0 ? fps : 15);
+    return true;
+}
+#endif   // DDCJ_HAVE_GST
+
 // M12：请求与进程分离。wanted 由引用数决定，retiring 记录已 kill 但尚未 finished 的进程。
 // 调用方只在主线程执行；内部锁不跨 gst/QProcess 调用持有。
 bool startWarmRequested()
@@ -332,10 +467,35 @@ bool startWarmRequested()
 
     int fps = 0;
     QString src;
+#ifdef DDCJ_HAVE_GST
+    // ★ 2026-12-14：进程内管线的看门狗 —— 连续 5 秒没有新帧就主动重启
+    //   （v4l2 抖动 / 设备被别的进程抢走时，进程内没有"退出信号"可依赖）。
+    if (g_warmPipe) {
+        qint64 at = 0;
+        bool active = false;
+        {
+            QMutexLocker lk(&aiCtx().m_stateMx);
+            active = aiCtx().m_warmActive;
+            at = aiCtx().m_warmFrameAt;
+        }
+        if (active && at > 0 && frame_watch::monotonicMs() - at > 5000) {
+            qWarning() << "[AI] 预热（进程内）超过 5 秒无新帧，主动重启";
+            stopWarmPipe();
+            return false;
+        }
+    }
+#endif
     {
         QMutexLocker lk(&aiCtx().m_stateMx);
         if (!warm_schedule::stillWanted(aiCtx().m_warmRefs.size())) return false;
-        if (!warm_schedule::canStartNow(aiCtx().m_warm != nullptr, g_warmRetiring)) return false;
+        // ★ 2026-12-14：进程内管线不用 QProcess，`m_warm` 恒为 null ——
+        //   如果只看它，健康定时器（3 s）会以为"没在跑"，每 3 秒重启一次管线
+        //   （实测 60 秒 20 次启停，取景刚稳住就被打断）。这里把进程内管线也算作"已在跑"。
+        bool havePipe = (aiCtx().m_warm != nullptr);
+#ifdef DDCJ_HAVE_GST
+        havePipe = havePipe || (g_warmPipe != nullptr);
+#endif
+        if (!warm_schedule::canStartNow(havePipe, g_warmRetiring)) return false;
         fps = aiCtx().m_warmFps;
         src = aiCtx().m_warmSrc;
     }
@@ -378,6 +538,23 @@ bool startWarmPipe(const QString& src, int fps)
     // 视频页正在预览时不要开预热：多一路就多一份解码开销，而且没必要 —— 预览帧就在手边。
     // （2026-12-14 实测更正：相机允许多路并发，"开第三路会把预览挤掉"的旧结论已否）
     if (!url.isEmpty() && VideoView::isPreviewing(url)) return false;
+
+#ifdef DDCJ_HAVE_GST
+    // ★ 2026-12-14：MIPI（v4l2）走**进程内 appsink**，不再起 gst-launch 子进程、
+    //   不落 JPEG。fd 泄漏与编解码开销一起消失（IPC/RTSP 仍走下面的子进程路径）。
+    if (!device.isEmpty()) {
+        warmLeaseRelease.token = 0;          // 租约交给管线生命周期（stop 时释放）
+        g_warmLeaseToken = lease;
+        const bool ok = startWarmPipeInProcess(canonical, device, fps);
+        if (!ok) {
+            if (g_warmLeaseToken) {
+                ai_device::deviceLeaseRegistry().release(g_warmLeaseToken);
+                g_warmLeaseToken = 0;
+            }
+        }
+        return ok;
+    }
+#endif
 
     // ★ 2026-12-11：不再预置 S_CROP（会被启动过程冲掉，见 captureViaGst 上方说明）。
     //   裁切统一在管线里做 videocrop，冷抓与预热同一口径。
@@ -520,6 +697,13 @@ bool startWarmPipe(const QString& src, int fps)
 
 void stopWarmPipe()
 {
+#ifdef DDCJ_HAVE_GST
+    // ★ 2026-12-14：进程内管线（MIPI）走自己的收尾；子进程路径不受影响
+    if (g_warmPipe || g_warmSink) {
+        stopWarmPipeInProcess();
+        return;
+    }
+#endif
     // M12：kill 是异步的。旧进程 finished 前 g_warmRetiring 一直非空，
     // startWarmRequested 不会另起 v4l2src；GUI 不 wait，不阻塞事件循环。
     if (g_warmRetiring) return; // 同一时刻只允许一个退出中的旧进程
@@ -753,6 +937,32 @@ static bool warmFrameFor(const QString &rawSrc, QImage *out, qint64* capturedAtM
                          int maxWidth = 0)
 {
     const QString src = aiframe::canonicalAiSource(rawSrc);
+#ifdef DDCJ_HAVE_GST
+    // ★ 2026-12-14：进程内管线 —— 直接从内存取最新帧（无文件、无解码）
+    if (g_warmPipe) {
+        QImage f;
+        qint64 at = 0;
+        {
+            QMutexLocker lk(&aiCtx().m_stateMx);
+            if (aiCtx().m_warmActive
+                && aiframe::canonicalAiSource(aiCtx().m_warmSrc) == src
+                && aiCtx().m_warmFrameAt > 0 && !aiCtx().m_warmFrame.isNull()) {
+                f = aiCtx().m_warmFrame;
+                at = aiCtx().m_warmFrameAt;
+            }
+        }
+        if (!f.isNull()) {
+            if (maxWidth > 0 && f.width() > maxWidth)
+                f = f.scaledToWidth(maxWidth, Qt::SmoothTransformation);
+            if (out) *out = f;
+            if (capturedAtMs) *capturedAtMs = at;
+            QMutexLocker lk(&aiCtx().m_stateMx);
+            aiCtx().m_warmRestartDelayMs = 2000;
+            return true;
+        }
+        return false;   // 进程内在跑但还没有帧 —— 明确"暂无"，不回落到 jpg 老路
+    }
+#endif
     QString dir;
     {
         QMutexLocker lk(&aiCtx().m_stateMx);
@@ -775,6 +985,28 @@ static bool warmFrameFor(const QString &rawSrc, QImage *out, qint64* capturedAtM
 //   预热死了 / 在跑但帧不更新，界面不能再假报"请正对摄像头"——要直接指向接线/占用。
 QString AiVision::warmStatus()
 {
+#ifdef DDCJ_HAVE_GST
+    // ★ 2026-12-14：进程内模式没有 jpg 目录，按"最后一帧的帧龄"判健康
+    if (g_warmPipe) {
+        qint64 at = 0;
+        bool active = false, want = false;
+        {
+            QMutexLocker lk(&aiCtx().m_stateMx);
+            active = aiCtx().m_warmActive;
+            want   = aiCtx().m_warmWant;
+            at     = aiCtx().m_warmFrameAt;
+        }
+        if (!active)
+            return want ? QStringLiteral("摄像头预热流未运行（正在自动重试）") : QString();
+        if (at <= 0)
+            return QStringLiteral("摄像头无新画面（预热尚未出图），请检查接线/设备占用");
+        const qint64 age = frame_watch::monotonicMs() - at;
+        if (age > 3000)
+            return QStringLiteral("摄像头无新画面（%1 秒未更新），请检查接线/设备占用")
+                .arg(age / 1000);
+        return QString();
+    }
+#endif
     QString dir;
     bool active = false, want = false;
     {
