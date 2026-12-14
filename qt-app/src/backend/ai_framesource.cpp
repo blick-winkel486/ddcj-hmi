@@ -948,6 +948,44 @@ static QImage readLatestJpg(const QString &dir, int rotate, qint64* capturedAtMs
 
 // 预热流在跑且源匹配时，取它写下的最新一帧。
 // 锁只用来读"状态 + 目录"，解码放到锁外 —— 取帧在后台线程，不能因为一次 JPEG 解码
+// ------------------------------------------------------------
+// ★ 2026-12-14：取景缩放**必须缓存**，否则会用错判据。
+//   AiCameraView 用 `cacheKey()` 判断"这一 tick 是不是来了新帧"。
+//   如果每次调用都重新 `scaledToWidth()`，就每次都产生一张新 QImage →
+//   cacheKey 必变 → **每个 tick 都被当成新帧**：fps 读数变成 tick 频率（≈15），
+//   而真实源可能只有 2~8 fps；同时同一帧的缩放被反复白算（每 tick 一次）。
+//   这里按（源帧 cacheKey, 目标宽度）缓存，命中就返回**同一个** QImage 对象。
+// ------------------------------------------------------------
+namespace {
+struct PvScaleCache {
+    QMutex mx;
+    qint64 key   = 0;
+    int    width = 0;
+    QImage img;
+};
+PvScaleCache g_pvScale;
+}
+
+static QImage scaledForPreview(const QImage& src, int maxWidth)
+{
+    if (src.isNull()) return QImage();
+    if (maxWidth <= 0 || src.width() <= maxWidth) return src;
+    const qint64 k = src.cacheKey();
+    {
+        QMutexLocker lk(&g_pvScale.mx);
+        if (g_pvScale.key == k && g_pvScale.width == maxWidth && !g_pvScale.img.isNull())
+            return g_pvScale.img;
+    }
+    QImage s = src.scaledToWidth(maxWidth, Qt::SmoothTransformation);
+    {
+        QMutexLocker lk(&g_pvScale.mx);
+        g_pvScale.key = k;
+        g_pvScale.width = maxWidth;
+        g_pvScale.img = s;
+    }
+    return s;
+}
+
 // 把主线程的 startWarm/stopWarm 按住。
 static bool warmFrameFor(const QString &rawSrc, QImage *out, qint64* capturedAtMs,
                          int maxWidth = 0)
@@ -968,9 +1006,7 @@ static bool warmFrameFor(const QString &rawSrc, QImage *out, qint64* capturedAtM
             }
         }
         if (!f.isNull()) {
-            if (maxWidth > 0 && f.width() > maxWidth)
-                f = f.scaledToWidth(maxWidth, Qt::SmoothTransformation);
-            if (out) *out = f;
+            if (out) *out = scaledForPreview(f, maxWidth);   // 缓存，保证同帧同对象
             if (capturedAtMs) *capturedAtMs = at;
             QMutexLocker lk(&aiCtx().m_stateMx);
             aiCtx().m_warmRestartDelayMs = 2000;
@@ -1225,12 +1261,11 @@ QImage AiVision::grabPreviewFrameForSource(const QString& source, int maxWidth)
     // ② 视频页开着：复用它的内存帧（640×360，已经比全尺寸小）
     const QString url = aiframe::ipcUrlForSource(src);
     if (!url.isEmpty() && VideoView::isRegistered(url)) {
-        QImage f = VideoView::frameForSource(url);
-        if (!f.isNull() && maxWidth > 0 && f.width() > maxWidth)
-            f = f.scaledToWidth(maxWidth, Qt::SmoothTransformation);
-        return f;
+        return scaledForPreview(VideoView::frameForSource(url), maxWidth);
     }
-    return QImage();
+    // ③ 兜底：最近一次取到的帧（可能全尺寸）—— 也走同一缓存，
+    //    否则会和 ①② 一样每 tick 产生新对象，把 fps 判据带偏。
+    return scaledForPreview(AiVision::lastFrame(), maxWidth);
 }
 
 // ★ G-071（2026-12-09）：三个入口的语义边界：
