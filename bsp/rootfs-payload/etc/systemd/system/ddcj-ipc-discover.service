@@ -1,0 +1,19 @@
+[Unit]
+Description=DD-CJ IPC auto discovery daemon (ONVIF -> /run/ddcj-ipc.env)
+# 板子和相机同时上电时 eth0 的 carrier 比配 IP 晚得多，所以本单元自己等链路，
+# 不依赖 network-online.target（那玩意在静态 IP 下常常很早就"就绪"了）。
+After=network.target NetworkManager.service
+Wants=NetworkManager.service
+Before=ddcj-hmi.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ddcj-ipc-discover.py
+Restart=always
+RestartSec=5
+Nice=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

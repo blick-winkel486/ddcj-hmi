@@ -592,7 +592,7 @@ void AiVision::stopWarm(int fps)
 }
 
 // 读某个预热目录里最新的一张（纯文件 IO，调用方负责不持锁，避免挡住取帧）
-static QImage readLatestJpg(const QString &dir, qint64* capturedAtMs)
+static QImage readLatestJpg(const QString &dir, int rotate, qint64* capturedAtMs)
 {
     if (capturedAtMs) *capturedAtMs = 0;
     if (dir.isEmpty()) return QImage();
@@ -609,7 +609,36 @@ static QImage readLatestJpg(const QString &dir, qint64* capturedAtMs)
         // QFileInfo 时间只有秒级精度，额外扣 1 秒，避免把 3.9 秒旧图当 3 秒内证据。
         *capturedAtMs = frame_watch::monotonicMs() - qMax<qint64>(0, fileAgeMs) - 1000;
     }
-    return QImage(fi.absoluteFilePath());
+
+    // ★ 同文件不重复解码：预热流只有 2~8 fps，而取景按 15 Hz 轮询，同一张 jpg
+    //   会被反复解码 + 180° 旋转（640×1080，跑在主线程）。缓存键 = 绝对路径 +
+    //   字节数 + mtime(ms)，三者全等才复用上一张成品；旋转并进缓存，同一张图
+    //   不会因为每次新解码出的对象而重做一遍变换。
+    static QMutex  cacheMx;
+    static QString cacheKey;
+    static int     cacheRotate = 0;
+    static QImage  cacheImg;
+
+    const QString key = QStringLiteral("%1|%2|%3")
+                            .arg(fi.absoluteFilePath())
+                            .arg(fi.size())
+                            .arg(fi.lastModified().toMSecsSinceEpoch());
+    const int norm = ((rotate % 360) + 360) % 360;
+    {
+        QMutexLocker lk(&cacheMx);
+        if (key == cacheKey && norm == cacheRotate && !cacheImg.isNull())
+            return cacheImg;
+    }
+    QImage img(fi.absoluteFilePath());
+    if (img.isNull()) return QImage();   // 读到半截文件：本轮按“无新帧”处理
+    if (norm == 180) img = img.transformed(QTransform().rotate(180));
+    {
+        QMutexLocker lk(&cacheMx);
+        cacheKey = key;
+        cacheRotate = norm;
+        cacheImg = img;
+    }
+    return img;
 }
 
 // 预热流在跑且源匹配时，取它写下的最新一帧。
@@ -626,7 +655,7 @@ static bool warmFrameFor(const QString &rawSrc, QImage *out, qint64* capturedAtM
             return false;
         dir = aiCtx().m_warmDir;
     }
-    *out = readLatestJpg(dir, capturedAtMs);
+    *out = readLatestJpg(dir, rotationForSource(src), capturedAtMs);
     // ★ G-016（2026-12-09）：读到新鲜一帧才算"成功"，复位重启退避 ——
     //   "进程起起来了"不算（设备被占时进程活着但永不出图，那时退避应继续爬升）。
     if (!out->isNull()) {
@@ -713,9 +742,7 @@ static QImage grabFrameImpl(bool allowCold, qint64* capturedAtMs)
             if (!allowCold || QThread::currentThread() == QCoreApplication::instance()->thread())
                 return QImage();
         } else {
-            if ((rotationForSource(src) % 360 + 360) % 360 == 180)
-                img = img.transformed(QTransform().rotate(180));
-            return img;
+            return img;   // 旋转已在 readLatestJpg 里按来源做完并缓存
         }
     }
 

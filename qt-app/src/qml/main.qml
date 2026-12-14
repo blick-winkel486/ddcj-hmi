@@ -836,7 +836,6 @@ ApplicationWindow {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         visible: KeyPad.active
-        onImeMessage: function(message) { toast.show(message, false) }
     }
 
     // ★ 2026-12-04 修「竖装屏上弹窗横着」：

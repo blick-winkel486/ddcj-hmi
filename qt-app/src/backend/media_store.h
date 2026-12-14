@@ -197,6 +197,9 @@ public:
 
 public slots:
     void refreshVideo();
+    // ★ 2026-12-14：视频源运行期热加载（热插拔自动显示，不重启进程）。
+    //   每 2 秒重读一次 /run/ddcj-ipc.env（发现守护写的），内容变了才重建通道。
+    void reloadVideoSources();
     void setRecordLen(const QString& len);
     void startEventRecord(int channel, const QString& reason);
     void stopEventRecord(int channel);
@@ -314,6 +317,15 @@ private:
     //   （与 G-022 已抽的 media_logic 单测配合），列入后续。
     QVariantList m_video;
     QVariantList m_files;
+    // ★ 2026-12-14：视频源热加载（热插拔自动显示）
+    //   ipcSource：优先读 /run/ddcj-ipc.env（发现守护维护），文件不在才回退进程环境。
+    //   buildVideoChannels：按当前配置重建两路通道描述。
+    //   fingerprintOf：只比"源"（rtsp/dev），避免 rec 之类的瞬态字段触发无意义重建。
+    static QString ipcSource(const QString& key);
+    QVariantList   buildVideoChannels() const;
+    static QString fingerprintOf(const QVariantList& list);
+    QTimer* m_ipcPoll = nullptr;      // 2 秒轮询；不用 QFileSystemWatcher（原子 replace 会让监听失效）
+    QString m_ipcFingerprint;         // 已应用配置的指纹
     QMap<int, QTimer*> m_recTimers;
     // 进行中的录制：通道 → 会话。用指针是因为 QProcess 不能拷贝，且要跨信号持有。
     QHash<int, MediaRecSession*> m_rec;

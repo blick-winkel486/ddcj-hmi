@@ -301,18 +301,12 @@ PageBase {
             Input {
                 id: nameInput; width: parent.width; height: 46
                 enabled: enrollDlg.writeAuthorized && !enrollDlg.busy
-                placeholderText: "中文姓名 / 英文名 / 人员编号"
+                placeholderText: "英文名 / 人员编号"
                 maximumLength: 40
                 font.pixelSize: 16; horizontalAlignment: Text.AlignHCenter
-                // K46：自定义键盘只提供数字/拉丁键，中文由系统 IME 或外部键盘输入。
-                // 显式声明 Latin 字符集；中文粘贴走 TextInput 原生 paste()。
+                // 软键盘只有英文与数字；显式声明 Latin 字符集，
+                // 平台输入法即便被唤起也不给中文候选。
                 inputMethodHints: Qt.ImhPreferLowercase | Qt.ImhLatinOnly | Qt.ImhNoPredictiveText
-            }
-            Label {
-                width: parent.width
-                text: "中文输入：软键盘点“中文”请求系统输入法；无 IME 时接 USB/蓝牙键盘，或用“粘贴”从剪贴板输入中文。"
-                font.pixelSize: 12; color: Theme.ink3
-                wrapMode: Text.WordWrap
             }
             Select {
                 id: roleBox; width: parent.width; height: 52

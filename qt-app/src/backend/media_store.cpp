@@ -66,29 +66,18 @@ MediaStore::MediaStore(QObject* parent) : QObject(parent)
     QObject::connect(encProbe, &QThread::finished, encProbe, &QObject::deleteLater);
     m_encProbeThread = encProbe;
     encProbe->start();
-    // 视频两路：地址来自环境变量（现场按柜内 IPC 的 RTSP 填）。
-    // ★ 没填就是**没接**，online 必须是 false —— 以前这里硬写 online=true，
-    //   界面上两颗绿点亮着，看着像"两路都在线"，实际一个摄像头都没接。
-    //   这和"录像标 sim"是同一个口径：没有的东西不能显示成有。
-    const QString ipc1 = qEnvironmentVariable("DDCJ_IPC1_URL").trimmed();
-    const QString ipc2 = qEnvironmentVariable("DDCJ_IPC2_URL").trimmed();
-    // ★ 2026-12-09 / 审计 G-020：板载 MIPI（v4l2）源，默认不启用 ——
-    //   只有显式设 DDCJ_IPCn_DEV=/dev/videoN 才走 v4l2src。不配 = 完全保持原行为。
-    //   ⚠ /dev/video0 被 AI（AiVision 预热/取帧）独占：v4l2 一般只允许单会话，
-    //     AI 在跑时同时开媒体预览/录像会互相顶掉（后开的那路报设备忙）。
-    //     现场要"AI 与预览二选一"，别两个一起配。
-    const QString ipc1Dev = qEnvironmentVariable("DDCJ_IPC1_DEV").trimmed();
-    const QString ipc2Dev = qEnvironmentVariable("DDCJ_IPC2_DEV").trimmed();
-    // 画面翻转：吸顶/倒装的摄像头常需要 180°（DDCJ_IPCn_ROTATE=180）。
-    // 放在这里而不是写死，是因为"装反了"这种事各柜现场都可能不一样。
-    const int rot1 = qEnvironmentVariableIntValue("DDCJ_IPC1_ROTATE");
-    const int rot2 = qEnvironmentVariableIntValue("DDCJ_IPC2_ROTATE");
-    m_video = QVariantList{
-        QVariantMap{{"id",1},{"name","断路器室"},{"rtsp",ipc1},{"dev",ipc1Dev},
-                    {"online",!ipc1.isEmpty() || !ipc1Dev.isEmpty()},{"rec",false},{"rotate",rot1}},
-        QVariantMap{{"id",2},{"name","电缆室"},  {"rtsp",ipc2},{"dev",ipc2Dev},
-                    {"online",!ipc2.isEmpty() || !ipc2Dev.isEmpty()},{"rec",false},{"rotate",rot2}}
-    };
+    // 视频两路：源由 buildVideoChannels() 统一构造（见下方"视频源热加载"）。
+    m_video = buildVideoChannels();
+    m_ipcFingerprint = fingerprintOf(m_video);
+    // ★ 2026-12-14：热插拔自动显示 —— 相机插上/拔掉/换地址，发现守护只改
+    //   /run/ddcj-ipc.env，这里每 2 秒重读一次，变了就重建通道并 emit videoChanged，
+    //   全程不重启进程（原来必须重启 HMI 才能换源，画面会闪一下且回首页）。
+    //   不用 QFileSystemWatcher：守护用 os.replace 原子替换，inotify 监听会失效；
+    //   文件在 tmpfs 上只有几行，2 秒读一次的开销可忽略。
+    m_ipcPoll = new QTimer(this);
+    m_ipcPoll->setInterval(2000);
+    connect(m_ipcPoll, &QTimer::timeout, this, &MediaStore::reloadVideoSources);
+    m_ipcPoll->start();
 
     // 出厂演示条目：只有名字没有文件（path 为空、sim=true），
     // 文件管理页会标"模拟"，避免运维以为盘上真有这三个文件。
@@ -304,6 +293,116 @@ MediaStore::~MediaStore() {
 }
 
 void MediaStore::refreshVideo()   { emit videoChanged(); }
+
+// ------------------------------------------------------------
+// ★ 2026-12-14：视频源热加载（热插拔自动显示，不重启进程）
+// ------------------------------------------------------------
+// 地址来源优先级：
+//   1) /run/ddcj-ipc.env —— 自动发现守护（ddcj-ipc-discover.py）维护，运行期会变。
+//      **文件存在时它就是唯一权威**：里面没有某个键代表那一路当前没接，
+//      不能回退去读进程环境变量里的旧地址，否则拔掉相机后界面还挂着旧流。
+//   2) 进程环境变量 —— 文件不在（没装守护 / 手工起进程调试）时沿用老口径。
+QString MediaStore::ipcSource(const QString& key)
+{
+    QFile f(QStringLiteral("/run/ddcj-ipc.env"));
+    if (f.open(QIODevice::ReadOnly)) {
+        const QByteArray name = key.toUtf8() + '=';
+        const QList<QByteArray> lines = f.readAll().split('\n');
+        for (const QByteArray& raw : lines) {
+            const QByteArray line = raw.trimmed();
+            if (line.isEmpty() || line.startsWith('#'))
+                continue;
+            if (!line.startsWith(name))
+                continue;
+            QByteArray v = line.mid(name.size()).trimmed();
+            if (v.size() >= 2 && v.startsWith('"') && v.endsWith('"'))
+                v = v.mid(1, v.size() - 2);
+            return QString::fromUtf8(v).trimmed();
+        }
+        return QString();
+    }
+    return qEnvironmentVariable(key.toUtf8().constData()).trimmed();
+}
+
+QVariantList MediaStore::buildVideoChannels() const
+{
+    const QString ipc1 = ipcSource(QStringLiteral("DDCJ_IPC1_URL"));
+    const QString ipc2 = ipcSource(QStringLiteral("DDCJ_IPC2_URL"));
+    // ★ 2026-12-09 / 审计 G-020：板载 MIPI（v4l2）源，默认不启用 ——
+    //   只有显式设 DDCJ_IPCn_DEV=/dev/videoN 才走 v4l2src。不配 = 完全保持原行为。
+    //   ⚠ /dev/video0 被 AI（AiVision 预热/取帧）独占：v4l2 一般只允许单会话，
+    //     AI 在跑时同时开媒体预览/录像会互相顶掉（后开的那路报设备忙）。
+    //     现场要"AI 与预览二选一"，别两个一起配。
+    //   DEV / ROTATE 是部署期参数，不在守护的热更新范围内，仍读进程环境。
+    const QString ipc1Dev = qEnvironmentVariable("DDCJ_IPC1_DEV").trimmed();
+    const QString ipc2Dev = qEnvironmentVariable("DDCJ_IPC2_DEV").trimmed();
+    // 画面翻转：吸顶/倒装的摄像头常需要 180°（DDCJ_IPCn_ROTATE=180）。
+    const int rot1 = qEnvironmentVariableIntValue("DDCJ_IPC1_ROTATE");
+    const int rot2 = qEnvironmentVariableIntValue("DDCJ_IPC2_ROTATE");
+    return QVariantList{
+        QVariantMap{{"id",1},{"name","断路器室"},{"rtsp",ipc1},{"dev",ipc1Dev},
+                    {"online",!ipc1.isEmpty() || !ipc1Dev.isEmpty()},{"rec",false},{"rotate",rot1}},
+        QVariantMap{{"id",2},{"name","电缆室"},  {"rtsp",ipc2},{"dev",ipc2Dev},
+                    {"online",!ipc2.isEmpty() || !ipc2Dev.isEmpty()},{"rec",false},{"rotate",rot2}}
+    };
+}
+
+QString MediaStore::fingerprintOf(const QVariantList& list)
+{
+    QString fp;
+    for (const QVariant& v : list) {
+        const QVariantMap m = v.toMap();
+        fp += QString::number(m.value(QStringLiteral("id")).toInt()) + QLatin1Char(':')
+            + m.value(QStringLiteral("rtsp")).toString() + QLatin1Char('|')
+            + m.value(QStringLiteral("dev")).toString() + QLatin1Char('\n');
+    }
+    return fp;
+}
+
+void MediaStore::reloadVideoSources()
+{
+    QVariantList next = buildVideoChannels();
+    const QString fp = fingerprintOf(next);
+    if (fp == m_ipcFingerprint)
+        return;                     // 配置没变：什么都不做，不打扰正在跑的画面
+    m_ipcFingerprint = fp;
+
+    // 只换源，保留"录像中"这类瞬态字段，避免热更新把界面状态清掉
+    for (QVariant& v : next) {
+        QVariantMap m = v.toMap();
+        const int id = m.value(QStringLiteral("id")).toInt();
+        for (const QVariant& old : m_video) {
+            const QVariantMap o = old.toMap();
+            if (o.value(QStringLiteral("id")).toInt() == id) {
+                m[QStringLiteral("rec")] = o.value(QStringLiteral("rec"), false);
+                break;
+            }
+        }
+        v = m;
+    }
+    m_video = next;
+
+    for (const QVariant& v : m_video) {
+        const QVariantMap m = v.toMap();
+        const QString rtsp = m.value(QStringLiteral("rtsp")).toString();
+        const QString dev  = m.value(QStringLiteral("dev")).toString();
+        QString src;
+        if (!rtsp.isEmpty()) {
+            // 只打主机端口，绝不打完整 URL（里面带相机口令）
+            const QUrl u(rtsp);
+            src = u.host().isEmpty()
+                      ? QStringLiteral("RTSP")
+                      : u.host() + QLatin1Char(':') + QString::number(u.port());
+        } else if (!dev.isEmpty()) {
+            src = dev;
+        } else {
+            src = QStringLiteral("无源（未接入）");
+        }
+        qInfo().noquote() << QStringLiteral("[媒体] 视频源热更新 通道%1 <- %2")
+                                 .arg(m.value(QStringLiteral("id")).toInt()).arg(src);
+    }
+    emit videoChanged();
+}
 
 // ★ R2-M-28/M-29：路径与隐私判据只依赖路径本身，不依赖台账/ busy 标志。
 //   data 根目录本身不允许（否则 data/settings.ini 等也会变成“可删媒体”）。

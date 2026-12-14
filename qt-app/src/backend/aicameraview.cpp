@@ -71,15 +71,10 @@ void AiCameraView::tick()
     }
 
     if (f.isNull()) {
-        // 没有可用新帧就撤掉旧图与实时态，不能继续展示旧画面。
-        if (!m_frame.isNull() || m_live) {
-            m_frame = QImage();
-            m_lastFrameAt = 0;
-            m_live = false;
-            m_status = QStringLiteral("等待摄像头画面");
-            emit stateChanged();
-            update();
-        }
+        // ★ 瞬时读不到新帧（预热流重启、读到半截 jpg）不再清空画面：
+        //   原来一次失败就撤图 + 置"等待摄像头画面"，取景框会反复闪黑，
+        //   观感就是严重掉帧。撤图交给上面的 3 秒帧龄兜底 —— 帧龄没超就保持
+        //   上一帧，超了才撤，K27"不长期展示旧帧"的意图不变。
         return;
     }
 
