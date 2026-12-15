@@ -4728,6 +4728,34 @@ private slots:
         QVERIFY(recognition.alive() && enrollment.alive());
         sharedGate.detach();
         QVERIFY(!recognition.alive() && !enrollment.alive());
+
+        // ⑧ ★ 2026-12-15 接线回归：审计的导出/清空必须走同一套弱生命周期。
+        //   worker 一旦重新捕获裸 this，析构里那 3 秒等不到时就会悬空
+        //   —— 这正是本轮要修的缺陷形态，纯函数测不到，只能扫源码。
+        const QString auditSrc = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                                 + QStringLiteral("/../src/backend/auditlog.cpp");
+        QFile audit(auditSrc);
+        QVERIFY2(audit.open(QIODevice::ReadOnly), "无法读取 auditlog.cpp");
+        const QByteArray body = audit.readAll();
+        QVERIFY2(body.contains("m_lifecycle.detach()"),
+                 "AuditLog 析构没有先 detach（等待超时后 worker 会解引用已销毁对象）");
+        // 两个 startTask 调用点的 worker 捕获列表都不能以 this 开头。
+        int at = 0, checked = 0;
+        while ((at = body.indexOf("return startTask(", at)) >= 0) {
+            const int cap = body.indexOf("[", at);
+            const int end = body.indexOf("]", cap);
+            QVERIFY2(cap > at && end > cap, "startTask 调用点结构异常");
+            const QByteArray capture = body.mid(cap, end - cap + 1);
+            QVERIFY2(!capture.startsWith("[this"),
+                     "审计 worker 又捕获了裸 this（K26 弱生命周期回归）");
+            // 捕获列表之后必须紧跟 WeakContext 形参 —— 没有它 worker 无法自行作废。
+            const QByteArray sig = body.mid(end, 90);
+            QVERIFY2(sig.contains("worker_lifecycle::WeakContext"),
+                     "审计 worker 没有接 WeakContext 参数");
+            ++checked;
+            at = end;
+        }
+        QCOMPARE(checked, 2);    // 导出 + 清空，各一处
     }
 };
 

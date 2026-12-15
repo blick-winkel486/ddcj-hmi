@@ -33,6 +33,13 @@ static QString kbText(qint64 bytes);   // 定义在下方（enforceSizeCap / mai
 AuditLog::AuditLog(QObject* parent) : QObject(parent) {}
 
 AuditLog::~AuditLog() {
+    // ★ 2026-12-15 / K26：**先**撤销逻辑所有权，再有界等待。
+    //   detach 之后：worker 的阶段检查 alive() 一律为假（会提前收尾），
+    //   迟到结果走 WeakContext::deliver 时也直接丢弃 —— 所以下面即使
+    //   wait(3000) 超时、对象照常析构，工作线程也不会再解引用已销毁的 this。
+    //   这正是"导出/清空是后台可丢失动作，退出时宁可放弃也不能卡住关机"的
+    //   安全前提（旧实现只 requestInterruption，线程里没人检查，超时即悬空）。
+    m_lifecycle.detach();
     // ★ G-104（2026-12-09）：后台维护线程收尾。不 wait 就析构，线程随后还会用
     //   m_path/类静态去开连接（悬空状态）；requestInterruption + 有界等待，
     //   最多 3 秒（维护是后台可丢失的动作，退出时宁可放弃也不能卡住关机）。
@@ -43,7 +50,13 @@ AuditLog::~AuditLog() {
     }
     if (m_taskThread) {
         m_taskThread->requestInterruption();
-        m_taskThread->wait(3000);
+        if (!m_taskThread->wait(3000)) {
+            // 走到这里说明卡在不可中断的 SQLite 调用里（如 VACUUM）。
+            // 因为已 detach，放弃等待是安全的：线程醒来后只会清理自己的
+            // 数据库连接并退出，不会再回投任何结果。
+            qWarning() << "[审计] 后台任务 3 秒内未退出（可能在 VACUUM），"
+                          "已 detach 并放弃等待；结果不会回投到已销毁对象";
+        }
         m_taskThread = nullptr;
     }
     if (QSqlDatabase::contains(kConn)) {
@@ -523,7 +536,7 @@ bool AuditLog::exportCsvAsync(const QString& fromIso, const QString& toIso,
                               const std::function<void(const QString&, int, const QString&)>& finished) {
     if (!m_ready || m_path.isEmpty() || !finished) return false;
     const QString path = m_path;
-    return startTask([this, path, fromIso, toIso, finished]() {
+    return startTask([path, fromIso, toIso, finished](const worker_lifecycle::WeakContext& weak) {
         int written = 0;
         QString error;
         const QString conn = QStringLiteral("ddcj_audit_export");
@@ -545,12 +558,15 @@ bool AuditLog::exportCsvAsync(const QString& fromIso, const QString& toIso,
             }
         }
         QSqlDatabase::removeDatabase(conn);
-        QMetaObject::invokeMethod(this, [this, file, written, error, finished]() {
-            // ★ 2026-12-15：回调里只有 finished()，不再有 requestQuit() —— 旧代码
-            //   在 finished()（可能销毁本对象）之后才构造 QPointer 守卫并调
-            //   requestQuit，既是 UB 也已无必要（QThread::create 随线程函数返回而结束）。
+        // ★ 2026-12-15 / K26：结果回投走 WeakContext —— 对象已 detach 或已销毁时
+        //   直接丢弃，不会再像旧的 `invokeMethod(this, …)` 那样投给悬空对象。
+        //   逐行导出本身已有 isInterruptionRequested() 检查（见 exportCsvOnConnection），
+        //   所以"中断"在这里是真的能提前结束写文件的。
+        weak.deliver([file, written, error, finished](const worker_lifecycle::WeakContext& w) {
+            const QPointer<AuditLog> self = w.guard<AuditLog>();
+            if (!self) return;
             finished(file, written, error);
-        }, Qt::QueuedConnection);
+        });
     });
 }
 
@@ -558,11 +574,14 @@ int AuditLog::purgeAll() {
     // ★ G-140：-1 = 清空失败或成功但条数不可知；不能拿 0 同时表示"空库"和"失败"。
     if (!m_ready) return -1;
     const int before = count();          // 可能为 -1（统计失败），删除仍可继续尝试
-    QSqlQuery q(db());
-    if (!q.exec(QStringLiteral("DELETE FROM op_log"))) {
-        qWarning() << "[审计] 清空失败:" << q.lastError().text();
-        return -1;
-    }
+    {
+        QSqlQuery q(db());
+        if (!q.exec(QStringLiteral("DELETE FROM op_log"))) {
+            qWarning() << "[审计] 清空失败:" << q.lastError().text();
+            return -1;
+        }
+    }   // ★ 2026-12-15：DELETE 的 QSqlQuery 必须先析构（语句结束），否则下面
+        //   VACUUM 会被 SQLite 拒绝（"SQL statements in progress"），压实永不生效。
     // DELETE 模式删行不缩文件（page_count 不变），要压回最小必须 VACUUM。
     // 不压的话界面会显示"0 条但占 20 KB"，运维以为没清干净。
     QSqlQuery v(db());
@@ -575,15 +594,18 @@ int AuditLog::purgeAll() {
     return before;
 }
 
-bool AuditLog::startTask(std::function<void()> worker) {
+bool AuditLog::startTask(std::function<void(const worker_lifecycle::WeakContext&)> worker) {
     if (m_taskBusy) return false;
     m_taskBusy = true;
     // ★ 2026-12-15：worker 现在就是线程体（与 maintainAsync 同款 QThread::create）。
     //   旧实现 `connectWorker(...)` 在调用线程同步执行完整导出/清空，
     //   thread->start() 反在工作做完之后才调用 —— GUI 冻结期间 Modbus 超时
     //   定时器停摆，闭锁屏会误报"通信中断"，且 requestInterruption 指向空转线程。
-    m_taskThread = QThread::create([this, worker]() {
-        worker();                       // 整条 SQLite 导出/清空跑在后台线程
+    //   ★ K26：worker 只拿 WeakContext，不捕获裸 this；析构 detach 后自然作废。
+    const worker_lifecycle::WeakContext weak =
+        worker_lifecycle::makeWeakContext(this, m_lifecycle);
+    m_taskThread = QThread::create([weak, worker]() {
+        worker(weak);                   // 整条 SQLite 导出/清空跑在后台线程
     });
     QObject::connect(m_taskThread, &QThread::finished, this, [this]() {
         m_taskThread = nullptr;
@@ -603,9 +625,17 @@ void AuditLog::finishTask() {
 bool AuditLog::purgeAllAsync(const std::function<void(int, const QString&)>& finished) {
     if (!m_ready || m_path.isEmpty() || !finished) return false;
     const QString path = m_path;
-    return startTask([this, path, finished]() {
+    return startTask([path, finished](const worker_lifecycle::WeakContext& weak) {
         int removed = -1;
         QString error;
+        // ★ 2026-12-15：**可中断**。旧实现整段没有任何取消检查，requestInterruption
+        //   形同虚设 —— 关停时要么干等 VACUUM 跑完，要么等满 3 秒后对象先销毁。
+        //   判据只在本线程读：alive() 是原子标志，isInterruptionRequested() 查的是
+        //   自己这条线程（析构与主动取消都走它）。
+        auto cancelled = [&weak]() {
+            return !weak.alive()
+                || QThread::currentThread()->isInterruptionRequested();
+        };
         {
             const QString conn = QStringLiteral("ddcj_audit_purge");
             {
@@ -614,18 +644,42 @@ bool AuditLog::purgeAllAsync(const std::function<void(int, const QString&)>& fin
                 if (!db.open()) {
                     error = db.lastError().text();
                 } else {
-                    QSqlQuery bt(db);
-                    if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=3000")))
-                        error = bt.lastError().text();
-                    if (error.isEmpty()) {
-                        QSqlQuery q(db);
-                        if (!q.exec(QStringLiteral("DELETE FROM op_log"))) {
-                            error = q.lastError().text();
-                        } else {
-                            removed = q.numRowsAffected();
-                            QSqlQuery v(db);
-                            if (!v.exec(QStringLiteral("VACUUM")))
-                                error = v.lastError().text();
+                    // ★ 2026-12-15：PRAGMA 的 QSqlQuery 也必须先析构 ——
+                    //   QSqlQuery 存活期间语句未结束，后面 VACUUM 会被 SQLite 拒绝
+                    //   （"cannot VACUUM - SQL statements in progress"）。
+                    {
+                        QSqlQuery bt(db);
+                        if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=3000")))
+                            error = bt.lastError().text();
+                    }
+                    if (error.isEmpty() && cancelled()) {
+                        error = QStringLiteral("任务已中止（进程退出/取消），清空未执行");
+                    } else if (error.isEmpty()) {
+                        // ★ 2026-12-15：DELETE 与 VACUUM 必须**分开两个作用域**。
+                        //   同一个 QSqlQuery 还活着时（语句未结束）发 VACUUM，
+                        //   SQLite 直接拒绝："cannot VACUUM - SQL statements in progress"
+                        //   —— 实测清空 100 条也报这句，等于压实从来没成功过，
+                        //   界面只好显示"0 条但占 20 KB"。
+                        qint64 affected = -1;
+                        {
+                            QSqlQuery q(db);
+                            if (!q.exec(QStringLiteral("DELETE FROM op_log")))
+                                error = q.lastError().text();
+                            else
+                                affected = q.numRowsAffected();
+                        }   // ← q 析构、语句结束，VACUUM 才能执行
+                        if (error.isEmpty() && affected >= 0) {
+                            removed = int(affected);
+                            // VACUUM 是全库重写，是这里唯一不能中途打断的一步：
+                            // 被取消就跳过 —— 删除已提交、库仍一致，只是没压实。
+                            if (cancelled()) {
+                                qInfo() << "[审计] 清空已被取消，跳过 VACUUM"
+                                           "（删除已提交，文件未压实）";
+                            } else {
+                                QSqlQuery v(db);
+                                if (!v.exec(QStringLiteral("VACUUM")))
+                                    error = v.lastError().text();
+                            }
                         }
                     }
                     db.close();
@@ -633,11 +687,13 @@ bool AuditLog::purgeAllAsync(const std::function<void(int, const QString&)>& fin
             }
             QSqlDatabase::removeDatabase(conn);
         }
-        // 通过 queued invocation 交付到创建任务的对象线程，worker 已释放数据库连接。
-        QMetaObject::invokeMethod(this, [this, removed, error, finished]() {
-            invalidateStats();
+        // 通过 WeakContext 回投到本对象线程；对象已 detach/销毁时整条回调丢弃。
+        weak.deliver([removed, error, finished](const worker_lifecycle::WeakContext& w) {
+            const QPointer<AuditLog> self = w.guard<AuditLog>();
+            if (!self) return;
+            self->invalidateStats();
             finished(removed, error);
-        }, Qt::QueuedConnection);
+        });
     });
 }
 

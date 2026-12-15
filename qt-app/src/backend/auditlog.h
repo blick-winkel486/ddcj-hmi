@@ -7,6 +7,8 @@
 #include <QString>
 #include <functional>
 
+#include "worker_lifecycle.h"   // K26：后台任务的弱生命周期（与 FaceService/MediaStore 同一套）
+
 class QThread;   // ★ G-104：后台任务线程（定义在 .cpp）
 
 // ============================================================
@@ -131,8 +133,10 @@ private:
     // ★ 2026-12-15：一个串行后台任务通道。worker 是**在后台线程里执行**的实体
     //   （旧签名 TaskConnection 只把 worker 当参数交给调用线程同步跑，
     //    QThread 空转 → 导出/清空仍卡 GUI，假异步）。
-    //   中断由析构/调用方 requestInterruption；完成结果统一 queued 回到本对象线程。
-    bool startTask(std::function<void()> worker);
+    //   ★ 可中断性与生命周期：worker 只收 WeakContext，绝不捕获裸 this ——
+    //   析构先 detach()，此后 worker 的阶段检查（alive()）与结果回投（deliver）
+    //   都会自行作废；导出还额外逐行查 isInterruptionRequested()。
+    bool startTask(std::function<void(const worker_lifecycle::WeakContext&)> worker);
     void finishTask();
     static QString exportCsvOnConnection(QSqlDatabase db, const QString& path,
                                          const QString& fromIso, const QString& toIso,
@@ -166,4 +170,8 @@ private:
     // K36：导出/清空共用串行任务门禁。析构有界等待，避免线程继续访问本对象。
     QPointer<QThread> m_taskThread;
     bool m_taskBusy = false;
+    // ★ K26 / 2026-12-15：任务线程的弱生命周期。析构先 detach()，
+    //   此后 worker 的 alive() 检查与结果回投全部失效 —— 这是"等不到 3 秒就
+    //   放弃等待"仍然安全的前提（此前 worker 捕获裸 this，超时即悬空）。
+    worker_lifecycle::LifetimeGate m_lifecycle;
 };
