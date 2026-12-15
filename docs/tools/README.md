@@ -1,7 +1,7 @@
 # 工具脚本目录（原 `99_构建脚本`，2026-12-13 迁至 `docs/tools/scripts/`） · 这里放什么
 
 > 2026-10-29 整理：本目录原 546 个文件 / 13 MB，其中大部分是画原理图时的一次性探针（`drc3.js`、`probe9.py` 之类）。
-> 现在只留 **93 个 / 1.43 MB**（**2026-12-09 复核**；11-06 时为 86 个 / 1.6 MB），分四类。11-06 又清掉 1150+ 个过期探针与临时文件，见 §四。
+> 现在留 **97 个 / 1.44 MB**（**2026-12-15 复核**；12-09 为 93 个 / 1.43 MB，11-06 为 86 个 / 1.6 MB），分四类。11-06 又清掉 1150+ 个过期探针与临时文件，见 §四。
 
 ## 一、在用的生成脚本
 
@@ -14,6 +14,17 @@
 | `md2html.py` | 通用 Markdown → HTML 渲染器 |
 | `check_layout.py` / `check_b2_layout.py` | 版图/布局自检 |
 | `build_req.py` / `build_m485_v*.py` | 早期需求文档 / Modbus 章节的排版生成（历史，留作参考） |
+
+### docs 文档自检（CI：`.github/workflows/docs-check.yml`，2026-12-15 加）
+
+| 脚本 | 作用 |
+|---|---|
+| `check_links.py` | docs/ + 根入口的 markdown 链接有效性（0 失效才算过） |
+| `check_agent_docs.py` | 工具入口（CLAUDE/Cursor/Cline/Copilot）只做指针，禁止复述硬约束数值（10 条指纹） |
+| `check_doc_index.py` | `docs/README.md` 声称篇数与磁盘实际一致 |
+| `check_changelog.py` | 棘轮：现行目录禁新增「变更记录」章节（存量豁免 M2 CAM_MCLK 踩坑注）；删除线更正注只统计不阻断 |
+
+本地一次跑四个：`python docs/tools/scripts/check_{links,agent_docs,doc_index,changelog}.py`（需 `PYTHONUTF8=1`）。
 
 ## 二、被脚本引用的数据（删了脚本就跑不了）
 
