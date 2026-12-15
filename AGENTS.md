@@ -32,8 +32,11 @@
 3. **归档＝git + `history/`**，不保留 `docs/_归档/`；删掉即归档，`git log --follow -- <路径>` 可取回。
 4. **历史分级，不堆积变更注**：正文只写现行值；被推翻结论只在 `decisions/`（D/X/P）或 `docs/history/审计/`（G 编号）留一处权威记录，靠**双向链接**追溯（见 [`decisions/被推翻结论对照.md`](docs/decisions/被推翻结论对照.md)）。其余靠 git。只有"会让人重蹈覆辙的已否结论"写进 `explanation/经验/` 的被推翻清单。
 5. **单一状态源**：现状只在 `docs/status/项目现状.md` 维护，别处不抄。
-6. **索引跟着改**：`docs/README.md` 是唯一权威清单，新增/合并/删除都同步，计数跟磁盘一致。
+6. **索引跟着改**：`docs/README.md` 是唯一权威清单，新增/合并/删除都同步；篇数由 `check_doc_index.py` 校验跟磁盘一致。
 7. **写完核链接**：`python docs/tools/scripts/check_links.py`，失效链接 0 才算完。
+
+> §3.6 / §3.7 和 §7 的「入口只做指针」已挂到 `.github/workflows/docs-check.yml`（push/PR 自动跑）。
+> 本地改完可一次跑三个：`python docs/tools/scripts/check_links.py`、`check_agent_docs.py`、`check_doc_index.py`。
 
 ## 3.1 阅读顺序
 
@@ -99,23 +102,22 @@
 
 ## 7 多 AI 协作（技能共享）
 
-**原则：一份源，多个入口。**
+**原则：一份源，多个入口；入口只做指针。**
 
 | 位置 | 作用 |
 |---|---|
 | `AGENTS.md`（本文件） | **唯一权威规范**（规则 + 指针） |
-| `skills/` | 可复用能力（EDA 桥接等） |
-| `CLAUDE.md` / `.cursor/rules/` / `.clinerules` / `.github/copilot-instructions.md` | **只做指针**，指向本文件，不复制正文 |
+| `CLAUDE.md` / `.cursor/rules/` / `.clinerules` / `.github/copilot-instructions.md` | **只做指针**，指向本文件，不复制硬约束数值（由 `check_agent_docs.py` 强制） |
+| `skills/` | 可复用能力入口（本机联接） |
 | `docs/` | 技术细节与状态 |
 | `实习日志/` | 个人复盘，不属于项目交付物 |
 
 规则：
-1. 改规范只改 `AGENTS.md`，各工具入口只做指针。
-2. 技能只放 `skills/` 一处，各工具用 junction/symlink 接入，不复制；改源写 `CHANGELOG.md` 升版本。
-3. EDA 桥接默认**只读**，写操作需人工确认（见 `skills/README.md`）。
-4. 密钥、端口、工程私有数据不进仓库。
+1. 改规范只改 `AGENTS.md`，各工具入口只做指针，不复述事实/状态/数值。
+2. 技能力求一份源、多个入口；不复制。密钥、端口、工程私有数据不进仓库。
 
-技能本体在 `D:/AI-agent/AI_skill/skills/`：`easyeda-bridge` 0.6.3（方法论）、`easyeda-api-skill` 0.2.0（底层 API 实测）。入口矩阵与证伪方法（`ls -la ~/.workbuddy/skills/` 应显示 `lrwxrwxrwx`）见 `skills/README.md`。桥接只走路线 B（`scripts/bridge-server.mjs`，49620~49629），路线 A 已下线。
+> 原 EDA 桥接技能（`easyeda-bridge` / `easyeda-api-skill`）及其 junction 入口已随环境卸载移除，
+> 相关版本、端口、证伪步骤不再写入仓库；需要用 EDA 时按当前环境重新接入。
 
 ---
 
@@ -152,7 +154,7 @@ powershell -File "D:\it\同步电卫士共享仓库.ps1" -Message "这次改了�
 
 脚本只复制 `git ls-files` 的结果。下列内容**永远不外传**（本机私有）：
 
-`实习日志/`（个人复盘、面试素材）· `.workbuddy/`（AI 工作记忆）· `一键启动/`（本机 .bat 转发入口）· `skills/`（junction 到本机技能仓）· `开发资料/sdk/01-SDK/`（6.9 GB 三个包，走局域网）· `原始资料/` · `硬件资料/` 除 `外设/` 外的大件。
+`实习日志/`（个人复盘、面试素材）· `.workbuddy/`（AI 工作记忆）· `一键启动/`（本机 .bat 转发入口）· `skills/`（本机技能入口）· `开发资料/sdk/01-SDK/`（6.9 GB 三个包，走局域网）· `原始资料/` · `硬件资料/` 除 `外设/` 外的大件。
 
 > 判断标准：**希望同事看到的东西，必须在本地仓库里被 git 跟踪**；只想自己留的放进上面这些目录。
 

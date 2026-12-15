@@ -57,11 +57,9 @@
 
 ## 三、写文档规矩
 
-1. **一篇解决一件事**；超过 2 篇同主题就合并，合并留痕。
-2. **按类型归位**：事实→`reference/`，操作→`how-to/`，背景→`explanation/`，现状→`status/`，决策→`decisions/`，历史→`history/`。
-3. **历史分级、不堆积变更注**：正文只写现行值；被推翻结论只在 `decisions/` 或 `history/审计/` 留一处并双向链接（见 `decisions/被推翻结论对照.md`），其余靠 git。
-4. **索引跟着改**：新增/合并/删除都要更新本页。
-5. **写完核链接**：`python docs/tools/scripts/check_links.py`（0 失效才算完）。
+统一在 [`AGENTS.md`](../AGENTS.md) §3 维护（一篇一件事 / 按类型归位 / 不堆积变更注 / 单一状态源 / 索引跟着改 / 写完核链接），本页不复述。
+三条可机械执行的检查挂在 `.github/workflows/docs-check.yml`：`check_links.py`（链接 0 失效）、
+`check_agent_docs.py`（入口不复述硬约束）、`check_doc_index.py`（本页篇数与磁盘一致）。
 
 ---
 

@@ -638,7 +638,7 @@ apt-get install -y --allow-downgrades \
 
 - `.pro`：`QT += quick qml quickcontrols2 sql`，`CONFIG += c++17`，`TARGET = ddcj_terminal`。
 - QML：`QtQuick 2.15` / `QtQuick.Controls 2.15` / `QtQuick.Layouts 1.15` / `QtQuick.Window 2.15`。
-- 目录：`qt-app/qt-app.pro` + `qt-app/qml.qrc` + `qt-app/src/{main.cpp, backend/backend.{h,cpp}, qml/**}`。
+- 目录：`qt-app/qt-app.pro` + `qt-app/qml.qrc` + `qt-app/src/{main.cpp, backend/backend_util.h, qml/**}`（旧 `backend/backend.{h,cpp}` 已删，`main.cpp` 直接 include；现行结构见 `docs/guides/Qt应用索引.md`）。
 
 **板上原生编译**（推荐，简单）：
 ```bash
@@ -690,32 +690,18 @@ ls -l ddcj_terminal        # 300KB 左右，ELF aarch64
 
 ---
 
-## 11. 待办 / 未决
+## 11. 状态与未决（现行状态以 `docs/status/项目现状.md` 为准）
 
-| 项 | 状态 | 说明 |
+> 本手册只讲**怎么接管这块开发板**；项目"现在到哪了"是 `docs/status/项目现状.md` 的唯一职责，这里不重复维护。
+> 下面只保留板子接管相关的长期结论；会变的进度一律不在本文件更新。
+
+| 项 | 结论（长期有效） | 说明 |
 |---|---|---|
-| `qt-app` 在板上编译跑通 | ✅ 2026-10-27 | aarch64 ELF，VNC 出画面 |
-| Windows 侧 VNC 看图 | ✅ 2026-10-27 | `D:\软件\TightVNC` |
-| **HMI 开机自启（systemd service）** | ✅ 2026-10-27 | `/etc/systemd/system/ddcj-hmi.service`，`enabled` + `Restart=always`。接真屏时把 `QT_QPA_PLATFORM` 由 `vnc:size=600x1024` 改 `eglfs`，或不需要自启时 `disable --now`（§5.4） |
-| **板子 IP 固定** | ✅ 2026-10-27 | eth1（NM「有线连接 2」）改 static `192.168.137.209/24`，备份 `/root/nm_eth1_backup.txt`，改动日志 `/root/net_change.log`（§6.1） |
-| **改掉弱密码 `root/123456`** | ⬜ 未做 | 联调可用，上线前必须改 + 建议密钥登录 |
-| 7″ 屏点亮（40→50 转接板） | ⏳ 等硬件 | 到货后接 DSI，把 `vnc:size=...` 换成 `eglfs` |
-| 摄像头（40→24 转接板） | ⏳ 等硬件 | GC2053，CSI 2-lane |
-| **Modbus TCP 打通（PC 模拟从站）** | ✅ 2026-10-27 | 板侧真帧轮询（500ms 读 `0x0100` 起 48 字 / 2s 读 `0x0000` 起 60 字），断连置灰 + 2s 自动重连实测通过。代码与工具见 **`开发资料/modbus/`**（目录内 README 是入口） |
-| **数据源切换** | ✅ 2026-10-27 | 环境变量 `DDCJ_MODBUS`：**未设置 = 量产默认 `rtu:/dev/ttyS1@115200`（启动打告警，防漏配）**；开发期替身须显式设 `DDCJ_MODBUS=192.168.137.1:5020`；`none`/`mock`=回内置 Mock。改 `systemctl edit ddcj-hmi`。（2026-12-09 / G-026 更正：原文“不设=连 192.168.137.1:5020”与代码相反） |
-| RS485 ↔ GD32 主板 Modbus **RTU** 联调 | ⬜ 未做 | 板子 `/dev/ttyS1` 一侧（待接线确认）；只差 transport，`modbusclient.cpp` 末尾有补法 |
-| 写操作闭环（0x06/0x05 真下发） | ⬜ 未做 | `ModbusManager::writeRegister/writeCoil` 已就绪，8 个控制槽仍是改本地变量 |
-| 录像回放页 | ⬜ 未做 | app 侧功能 |
+| `qt-app` 在板上编译跑通 | ✅ aarch64 ELF，VNC 出画面 | 板上原生编（§8） |
+| Windows 侧 VNC 看图 | ✅ `D:\软件\TightVNC` | §5.2 |
+| HMI 开机自启 | ✅ `ddcj-hmi.service`，`enabled` + `Restart=always` | §5.4；接真屏时把 `QT_QPA_PLATFORM` 由 `vnc:size=...` 改 `eglfs` |
+| 板子 IP 固定 | ✅ eth1 静态 `192.168.137.209/24` | §6.1；备份 `/root/nm_eth1_backup.txt` |
+| 数据源切换 | ✅ `DDCJ_MODBUS`：未设置 = 量产默认 `rtu:/dev/ttyS1@115200`（启动打告警）；开发期替身须显式设 TCP 地址；`none`/`mock` = 内置 Mock | 改 `systemctl edit ddcj-hmi` |
+| Modbus 工具 / 寄存器映射 | 见 `开发资料/modbus/`（目录内 README 是入口） | 模拟从站 + 异常应答探针 Q1~Q11 |
 
----
-
-## 12. 变更记录
-
-| 日期 | 变更 |
-|---|---|
-| 2026-10-27 | 建立本文件：ICS 直连方案、板子 IP/账号、硬件状态、apt security 404 修复（降 `deb11u1`）、Qt 开发包与 QML 模块安装、2G+16G 评估、VNC 看图方案 |
-| 2026-10-27 | 补 §7.1 Windows 侧 VNC 客户端（绿色解包绕过 winget 1618）、`连接开发板.bat`、板上实际启动/排障命令 |
-| 2026-10-27 | **全文重构**：新增 **§0 断电重启恢复流程**（人 3 步 / AI 4 步 / 一键脚本 / 失败对照），按"每次重启必读"重排目录；补齐 IP 三级定位、SSH 失败模式、坑清单 15 条、待办表 |
-| 2026-10-27 | **重启后实测复连成功**（板子断电→上电，IP 仍 `.209`，二进制与历史库都在）。发现**时区为 `Etc/UTC`**（界面时间差 8h）→ 已改 `Asia/Shanghai` + 校准 + 写 RTC；§0.2 ② 自检加 `date`，坑清单加 #16 |
-| 2026-10-27 | **HMI 做成 systemd 开机自启**（§5.4 新增：unit 全文 + 启停命令 + 接真屏时改 `eglfs`/`disable` 的收尾动作）；**eth1 改静态 IP**（§6.1 新增：nmcli 做法 + **延时回滚守护** + 判据为何不用 ping）；§0.2 ③ 由"手工拉起"改为"确认服务在跑"；TL;DR、改动表、坑清单（+#17~#19）、待办表同步 |
-| 2026-10-27 | **Modbus TCP 打通**：新增 `开发资料/modbus/`（模拟从站 + 寄存器映射表 + 联调记录 + 部署脚本）；新增 `qt-app/src/backend/modbusclient.{h,cpp}`（transport 抽象，TCP 已实现、RTU 预留）；重写 `ModbusManager`；`SwitchBoardModel` 加 `applyInfoBlock/applyConfigBlock` + `tick()` 双路径（真数据源下不造数）；修 `main.qml` 顶栏断连后不恢复 + 置灰改到 `StackView`(0.45)。板上一次编译通过，三态实测通过。**默认已改走真数据源**，不跑从站会显示"通信:中断"（设计如此） |
+变更历史不写正文，见 git（`git log --follow -- 开发资料/sdk/开发板接入与现状_给AI.md`）。

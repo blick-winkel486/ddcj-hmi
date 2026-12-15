@@ -1,0 +1,44 @@
+name: docs-check
+
+# 把「写完核链接」「入口只做指针」「索引跟着改」三条文字规则变成机械检查。
+# 对应 AGENTS.md §3.6 / §3.7 / §7。
+
+on:
+  push:
+    paths:
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'docs/**'
+      - '.cursor/**'
+      - '.clinerules'
+      - '.github/copilot-instructions.md'
+  pull_request:
+    paths:
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'docs/**'
+      - '.cursor/**'
+      - '.clinerules'
+      - '.github/copilot-instructions.md'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 链接完整性
+        run: python docs/tools/scripts/check_links.py
+        env:
+          PYTHONUTF8: '1'
+      - name: 入口文件只做指针（禁止复述硬约束数值）
+        run: python docs/tools/scripts/check_agent_docs.py
+        env:
+          PYTHONUTF8: '1'
+      - name: 索引篇数与磁盘一致
+        run: python docs/tools/scripts/check_doc_index.py
+        env:
+          PYTHONUTF8: '1'
