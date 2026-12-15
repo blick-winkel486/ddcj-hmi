@@ -42,3 +42,7 @@ jobs:
         run: python docs/tools/scripts/check_doc_index.py
         env:
           PYTHONUTF8: '1'
+      - name: 现行目录不得新增变更记录（棘轮）
+        run: python docs/tools/scripts/check_changelog.py
+        env:
+          PYTHONUTF8: '1'
