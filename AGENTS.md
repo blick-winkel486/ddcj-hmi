@@ -148,7 +148,10 @@ powershell -File "D:\it\同步电卫士共享仓库.ps1" -Message "这次改了�
 脚本按**本地仓库的已跟踪清单**整体覆盖共享仓库，新增/删除文件自动跟随；无变化时跳过提交并返回 0。
 
 > 推送会先试 `git push`；失败时**自动**改走 API 通道（`api.github.com`），并把提交对象做成与本地完全相同的 SHA，
-> 所以本地共享仓库和远程始终对得上，不需要 `git fetch`。
+> 所以内容与远程始终一致，不需要 `git fetch`。
+> ⚠ 但走 API 通道**不会更新本地 `origin/main` 引用**：`git status -sb` 会显示 `[ahead 1]` 属假象。
+> 核实远程真实 SHA 用 `git ls-remote`（本机常连不上）或查 GitHub API `git/ref/heads/main`；
+> 确认一致后可用 `git update-ref refs/remotes/origin/main <HEAD>` 消掉这个假 ahead。
 
 ### 8.2 什么不会进共享仓库
 
