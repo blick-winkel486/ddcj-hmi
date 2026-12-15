@@ -1,5 +1,7 @@
 #include <QtTest>
 #include <QTemporaryDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QImage>
@@ -2150,6 +2152,21 @@ private slots:
         QVERIFY(!shouldReconnect(true, false, false, false, 500,  2000));
         QVERIFY(shouldReconnect(true, false, false, false, 2000, 2000));
         QVERIFY(shouldReconnect(true, false, false, false, 2500, 2000));
+
+        // ★ 2026-12-15 接线回归：判据写对了没接到生产链 = 死代码。
+        //   connectLinkSignals() 装着 commLost/记录区启动/指数退避，但历史上
+        //   从未被调用。这里做源码级断言，确保 start() 真的接了它。
+        const QString mgrPath = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                                + QStringLiteral("/../src/backend/modbus_manager.cpp");
+        QFile mgr(mgrPath);
+        QVERIFY2(mgr.open(QIODevice::ReadOnly), "无法读取 modbus_manager.cpp");
+        const QByteArray src = mgr.readAll();
+        const int startFn = src.indexOf("void ModbusManager::start()");
+        QVERIFY(startFn >= 0);
+        const int nextFn = src.indexOf("\nvoid ModbusManager::", startFn + 10);
+        const QByteArray startBody = src.mid(startFn, nextFn > startFn ? nextFn - startFn : -1);
+        QVERIFY2(startBody.contains("connectLinkSignals()"),
+                 "ModbusManager::start() 未调用 connectLinkSignals（断链状态机回归）");
     }
 
     // ---------------- 第二轮审计 K22 预热引用（句柄而非帧率） ----------------
@@ -2623,6 +2640,35 @@ private slots:
         // ⑤ 首尾空格应被容忍（trim），不能因为多一个空格就判非法
         QVERIFY(isoToEpoch(QStringLiteral("  2026-12-10  "), false, &sec));
         QCOMPARE(sec, dayStart);
+
+        // ★ 2026-12-15 接线回归：startTask 旧实现把 worker 当参数在调用线程
+        //   同步跑完（导出/清空卡 GUI），QThread 只是空转。纯函数测不到接线，
+        //   这里做源码级断言：startTask 必须用 QThread::create，且不得再
+        //   出现旧的 connectWorker(...) 同步调用模式。
+        const QString auditPath = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                                  + QStringLiteral("/../src/backend/auditlog.cpp");
+        QFile audit(auditPath);
+        QVERIFY2(audit.open(QIODevice::ReadOnly), "无法读取 auditlog.cpp");
+        const QByteArray a = audit.readAll();
+        const int sf = a.indexOf("bool AuditLog::startTask(");
+        QVERIFY(sf >= 0);
+        const int se = a.indexOf("\nvoid AuditLog::finishTask", sf);
+        const QByteArray startBody = a.mid(sf, se > sf ? se - sf : -1);
+        QByteArray startCode;
+        bool bl = false, ln = false;
+        for (int i = 0; i < startBody.size(); ++i) {
+            const char c = startBody.at(i);
+            const char n = (i + 1 < startBody.size()) ? startBody.at(i + 1) : '\0';
+            if (bl) { if (c == '*' && n == '/') { bl = false; ++i; } continue; }
+            if (ln) { if (c == '\n') { ln = false; startCode += c; } continue; }
+            if (c == '/' && n == '*') { bl = true; ++i; continue; }
+            if (c == '/' && n == '/') { ln = true; ++i; continue; }
+            startCode += c;
+        }
+        QVERIFY2(startCode.contains("QThread::create"),
+                 "startTask 未用 QThread::create（假异步回归）");
+        QVERIFY2(!startCode.contains("connectWorker("),
+                 "startTask 又回到同步 connectWorker 模式");
     }
 
     // ---------------- 第二轮审计 K18 日志退出有界等待 ----------------
@@ -2895,7 +2941,23 @@ private slots:
         QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", SET_YEAR}, {"val", 2026}}})),
                  int(ParamItemError::BadAddress)); // 专用对时项不能由参数 QML 槽伪造
         QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", BACKLIGHT_SET}, {"val", 5}, {"skip", "未确认"}}})),
-                 int(ParamItemError::Skipped));
+                  int(ParamItemError::Skipped));
+        // ★ 2026-12-15：skip 契约两端口径统一——校验端 allowSkip=true 放行，
+        //   下发端（applyParamBatch）循环真正跳过。参数保存恒带 baud skip 项，
+        //   默认口径下曾 100% 整批拒绝、一帧不发。
+        QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", BACKLIGHT_SET}, {"val", 5}, {"skip", "未确认"}}},
+                                        /*allowSkip=*/true)), int(ParamItemError::None));
+        // 有符号还原：UHF=-30 dBm 编码成补码 0xFFE2(65506)，合法域 -100~30 应通过；
+        // 历史实现把 65506 当正数 → BadValue → 整批合法参数被拒。
+        QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", UHF_ALM}, {"val", 65506}}})),
+                 int(ParamItemError::None));
+        QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", UHF_ALM}, {"val", 65436}}})),
+                 int(ParamItemError::None)); // -100 dBm 下边界
+        QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", UHF_ALM}, {"val", 31}}})),
+                 int(ParamItemError::BadValue)); // +31 才是真越界
+        // aaAlarm/tevAlarm 的负下限同属有符号根因，不是 uhfAlarm 特例。
+        QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", AA_ALM}, {"val", quint16(qint16(-20))}}})),
+                 int(ParamItemError::None));
     }
 
     // ---------------- 第二轮审计 K07 挂牌/禁止合闸三态 ----------------
@@ -3007,6 +3069,54 @@ private slots:
         // ⑦ 刷新后草稿基线要跟着换，否则"改回原值=不脏"会对比过期快照
         QVERIFY(shouldRebaseDraft(true));
         QVERIFY(!shouldRebaseDraft(false));
+
+        // ⑧ ★ 2026-12-15 接线回归：接收端判据再对，发送端一次性 guard
+        //   也会让整条链在首轮之后死掉。纯函数测不到接线，这里做源码级断言：
+        //   applyConfigBlock 必须无条件 emit configApplied（不能再包
+        //   `if (!m_cfgAnnounced)`），接收端门控才有用武之地。
+        // tst_pure.cpp 位于 qt-app/tests/，源文件在 qt-app/src/backend/。
+        const QString srcPath = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                                + QStringLiteral("/../src/backend/switchboard_model.cpp");
+        QFile src(srcPath);
+        QVERIFY2(src.open(QIODevice::ReadOnly), "无法读取 switchboard_model.cpp");
+        const QByteArray body = src.readAll();
+        const int fn = body.indexOf("void SwitchBoardModel::applyConfigBlock");
+        QVERIFY(fn >= 0);
+        const int nextFn = body.indexOf("\nvoid SwitchBoardModel::", fn + 10);
+        const QByteArray func = body.mid(fn, nextFn > fn ? nextFn - fn : -1);
+        // 去掉块注释/行注释再判，避免改动说明里的历史名词触发误报。
+        QByteArray code;
+        bool inBlock = false, inLine = false;
+        for (int i = 0; i < func.size(); ++i) {
+            const char c = func.at(i);
+            const char n = (i + 1 < func.size()) ? func.at(i + 1) : '\0';
+            if (inBlock) { if (c == '*' && n == '/') { inBlock = false; ++i; } continue; }
+            if (inLine)  { if (c == '\n') { inLine = false; code += c; } continue; }
+            if (c == '/' && n == '*') { inBlock = true; ++i; continue; }
+            if (c == '/' && n == '/') { inLine = true; ++i; continue; }
+            code += c;
+        }
+        QVERIFY2(code.contains("emit configApplied("), "applyConfigBlock 未发 configApplied");
+        QVERIFY2(!code.contains("m_cfgAnnounced"),
+                 "configApplied 又被一次性 guard 包住（K06 接线回归）");
+
+        // ⑨ ★ 2026-12-15 接线回归：即使 m_settings 每次都被纠正，参数页的
+        //   Input.text 绑定在 onCompleted 的 refillInputs() 赋初值时已断 ——
+        //   必须有"强制刷新"信号 + 前端 resetDraft() 才能把真值真正显示出来。
+        //   缺任一端，K06 就只修好数据、修不好屏幕（用户仍看到旧请求值）。
+        const QString srcDir = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                               + QStringLiteral("/../src");
+        QFile subsys(srcDir + QStringLiteral("/backend/subsystem_model.cpp"));
+        QVERIFY2(subsys.open(QIODevice::ReadOnly), "无法读取 subsystem_model.cpp");
+        QVERIFY2(subsys.readAll().contains("emit settingsForcedRefresh()"),
+                 "syncSettingsFromConfig 未在强制刷新时发 settingsForcedRefresh");
+        QFile page(srcDir + QStringLiteral("/qml/pages/ParamSettings.qml"));
+        QVERIFY2(page.open(QIODevice::ReadOnly), "无法读取 ParamSettings.qml");
+        const QByteArray qml = page.readAll();
+        QVERIFY2(qml.contains("onSettingsForcedRefresh"),
+                 "参数页没有接 settingsForcedRefresh（强制刷新到不了屏幕）");
+        QVERIFY2(qml.contains("onSettingsChanged"),
+                 "参数页没有接 settingsChanged（回填到不了屏幕）");
     }
 
     // ---------------- 第二轮审计 K18 照片发布顺序 ----------------
@@ -4089,6 +4199,25 @@ private slots:
         // 低 8 位掩码：只看关心的位，高位噪声不影响
         QVERIFY( write_state::readbackMatches(0xFF05, 0x0005, 0x00FF));
         QVERIFY(!write_state::readbackMatches(0xFF06, 0x0005, 0x00FF));
+
+        // ★ 2026-12-15：写前基线判据 —— 防止 SourceUnknown 下冗余"挂牌"
+        //   认领外部机械挂牌（0x0104 合并态，Q8 根治前屏侧只能"不认领"）。
+        //   基线==当前（都是 3）→ 本次没有真的变化 → 不接受为生效证据。
+        QVERIFY(!write_state::readbackShowsChange(true, 3, 3, false));
+        QVERIFY( write_state::readbackShowsChange(true, 1, 3, false));  // 基线 1→3 真变了
+        QVERIFY( write_state::readbackShowsChange(true, 0, 3, false));
+        // 基线没读到 → 无法反证，维持历史放行（不新增误拦）
+        QVERIFY( write_state::readbackShowsChange(false, 0, 3, false));
+        // "离开式"口径（摘牌）：基线可能本就等于离开值，豁免基线（G-042）
+        QVERIFY( write_state::readbackShowsChange(true, 3, 0, true));
+        QVERIFY( write_state::readbackShowsChange(true, 3, 3, true));
+        // ★ 2026-12-15：带容差的秒寄存器（对时）自己会走，"变了"不构成本次写入
+        //   生效的证据；要求它会把"写入秒值恰好等于基线"的正常成功判成未确认。
+        //   slackMode 豁免后即使基线==当前也放行。
+        QVERIFY( write_state::readbackShowsChange(true, 42, 42, false, /*slackMode=*/true));
+        QVERIFY( write_state::readbackShowsChange(true, 42, 43, false, /*slackMode=*/true));
+        // 无容差时同样输入必须要求变化 —— 证明豁免只对对时生效，没有把护栏整体放开。
+        QVERIFY(!write_state::readbackShowsChange(true, 42, 42, false, /*slackMode=*/false));
     }
 
     void writeGraceEligible()

@@ -488,9 +488,15 @@ ApplyResult SubsystemModel::applySettings() {
         if (!accepted.contains(key)) continue;
         const QVariant v = accepted[key];
         const int raw = e.isInt ? v.toInt() : qRound(v.toDouble() * 10);
+        // ★ 2026-12-15：配置区是 16 位有符号（温度/UHF 告警可为负），
+        //   按 qint16 显式编码成补码位型；与 syncSettingsFromConfig() 的
+        //   `qint16(cfg.at(reg))` 读数路径严格对称。原来 `raw & 0xFFFF`
+        //   数值上等价（65506 就是 -30 的补码），但语义不明、下游校验
+        //   曾按无符号解而整批拒绝；这里把"有符号补码"写清楚。
+        const quint16 wire = quint16(qint16(raw));
         items.append(QVariantMap{
             {"addr",  int(e.reg)},
-            {"val",   raw & 0xFFFF},
+            {"val",   int(wire)},
             {"label", QString::fromUtf8(e.label)}
         });
         // ★ G-045：这里只是"入队"，批次尚未下发、更未收到主板回执。
@@ -615,6 +621,12 @@ void SubsystemModel::syncSettingsFromConfig(const QVector<quint16>& cfg) {
     }
     m_settingsSynced = true;
     emit settingsChanged();
+    // ★ 2026-12-15：强制刷新要额外告诉参数页"这次是真的纠偏"——
+    //   settingsChanged 只保证 m_settings 变了，而页面上每个 Input 的 text
+    //   绑定在 onCompleted 的 refillInputs() 赋初值时已被撕断，程序改值不会回显。
+    //   页面收到本信号后做一次 resetDraft()：重填输入框 + 把草稿基线换成主板真值
+    //   （正是 cfg_sync::shouldRebaseDraft 的语义，此前该判据一直没人调用）。
+    if (forced) emit settingsForcedRefresh();
     if (first)
         qInfo() << "[设置] 已用主板配置区真值回填设置页（首次）";
     else if (forced)

@@ -250,7 +250,8 @@ signals:
     void displayNavigation(const QString& section); // 仅已配置的有效页面码
     void displayNotice(const QString& text);        // 未配置/无效指令，不跳默认页
     void displayVideoSelected(int channel);        // 1/2，3 秒去重后
-    // 配置区(0x0000 起 60 字)首次读全 → 交给 SubsystemModel 回填设置页真值（一次性）
+    // 配置区(0x0000 起 60 字)每次读全 → 交给 SubsystemModel 按判据回填设置页真值
+    // （门控在接收端 SubsystemModel::syncSettingsFromConfig，发送端不拦）
     void configApplied(const QVector<quint16>& cfg);
     // 下发回执 → QML 顶部提示条（ok=true 成功/已下发，false 失败）
     void controlFeedback(const QString& text, bool ok);
@@ -367,7 +368,6 @@ private:
     //   这里不再保留 m_pending / m_awaitAck / m_pendTimer 三个成员，统一走 m_txn.*。
     // 最近一次回读的寄存器块（0x0100 起 48 字 / 0x0000 起 60 字）——回读确认的唯一依据
     QVector<quint16> m_info, m_cfg;
-    bool m_cfgAnnounced = false;   // 配置区首次读全后已 emit configApplied
     // ★ G-030（2026-12-09）：密码防爆破状态（5 次失败锁 60s；落盘防重启绕过）。
     int    m_pwdFail = 0;
     qint64 m_pwdLockUntilMs = 0;   // ms epoch，仅用于落盘；0 = 未锁定

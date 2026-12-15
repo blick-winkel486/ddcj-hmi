@@ -12,6 +12,7 @@
 //   匿名 namespace 里 —— 等于"点表地址"与"设置键映射"两份事实源，改点表要动两处，
 //   漏一处就变成"下发一套地址、回读另一套"。现在映射与地址同文件维护。
 // ============================================================
+#include <QtGlobal>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -225,7 +226,11 @@ inline ParamItemError validateParamItem(const QVariantMap& m, bool allowSkip = f
 
     for (const auto& r : kSettingRegs) {
         if (r.reg != addr) continue;
-        const double raw = r.isInt ? double(val) : double(val) / 10.0;
+        // ★ 2026-12-15：配置区按 16 位有符号语义下发/回读（uhfAlarm -100~30、
+        //   aaAlarm/tevAlarm 下限为负）。qint16 以 0xFFFF→-1 还原补码，
+        //   历史实现把 65506 当正数比 maxV=30 → 整批合法参数被误判 BadValue。
+        //   非整型项点表口径为 ÷10（如 600 → 60.0℃）。
+        const double raw = r.isInt ? double(qint16(quint16(val))) : double(qint16(quint16(val))) / 10.0;
         if (raw < r.minV || raw > r.maxV) return ParamItemError::BadValue;
         return ParamItemError::None;
     }

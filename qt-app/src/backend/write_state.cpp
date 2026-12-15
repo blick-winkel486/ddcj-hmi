@@ -19,6 +19,19 @@ bool readbackMatches(quint16 value, quint16 expect, quint16 mask) {
     return (value & mask) == (expect & mask);
 }
 
+bool readbackShowsChange(bool baselineValid, quint16 baseline,
+                         quint16 current, bool notEqualMode, bool slackMode) {
+    // "离开式"口径（摘牌）：值离开 rbLeaveFrom 本身就是变化证据。
+    // 停电/接地底态下基线可能本来就等于离开值，不能因此漏判（G-042）。
+    if (notEqualMode) return true;
+    // 带容差的秒寄存器（对时）：它自己会走，"变了"不能证明是本次写造成的；
+    // 要求它反而会把"写入秒值恰好等于基线"的正常成功判成未确认 → 豁免。
+    if (slackMode) return true;
+    // 基线没读到：无法反证，维持历史行为（不凭空新增误拦）。
+    if (!baselineValid) return true;
+    return baseline != current;
+}
+
 bool graceEligible(bool graceUsed, bool stillPending) {
     return !graceUsed && stillPending;
 }

@@ -354,6 +354,14 @@ QVariantMap ModbusManager::diagnose() const {
 
 void ModbusManager::start() {
     if (!m_enabled) return;                 // Mock 模式：什么都不做
+    // ★ 2026-12-15：linkChanged 接线原本写在 connectLinkSignals() 里却从未调用 ——
+    //   记录区 m_rec->start()、断链即时 commLost()、指数退避全挂在这条信号上，
+    //   等于整套断链状态机是死代码（记录区页永远"还没读到"，断链 1.5s 内控制仍可按）。
+    //   在这里接一次；start() 万一被重复调用也不重复接线（避免断链时收到两次 commLost）。
+    if (!m_linkSignalsConnected) {
+        connectLinkSignals();
+        m_linkSignalsConnected = true;
+    }
     m_cli->connectLink();
     m_link->start();
     // ★ 内存泄漏定位开关（配合 DDCJ_MEM_PROBE=1 二分用）：

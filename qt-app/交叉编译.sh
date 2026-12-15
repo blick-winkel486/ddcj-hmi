@@ -137,7 +137,15 @@ if [ "$1" = "deploy" ]; then
          mv -f /root/qt-app/ddcj_terminal.new /root/qt-app/ddcj_terminal && \
          chmod +x /root/qt-app/ddcj_terminal && \
          systemctl start ddcj-hmi && sleep 1 && systemctl is-active ddcj-hmi"
-    echo "=== 已部署到 $TARGET_HOST 并重启 ddcj-hmi，VNC 5900 查看界面 ==="
+    # ★ 2026-12-15：出厂渲染后端已从 VNC debug 切到 eglfs（见
+    #   bsp/rootfs-payload/.../zzz-eglfs.conf）——界面直接出在 7 寸物理屏上，
+    #   板上**没有** VNC 服务端了，别再让人去连 5900。
+    #   临时要远程看界面（排障/截图）时，在板上挂一个反覆盖 drop-in 再重启：
+    #     printf '[Service]\nEnvironment=QT_QPA_PLATFORM=vnc:size=600x1024\n' \
+    #       > /etc/systemd/system/ddcj-hmi.service.d/zzz-vnc-debug.conf
+    #     systemctl daemon-reload && systemctl restart ddcj-hmi
+    #   看完删掉该文件再重启，恢复 eglfs（否则下次重启仍停在 VNC、物理屏黑）。
+    echo "=== 已部署到 $TARGET_HOST 并重启 ddcj-hmi（界面在物理屏；远程查看见上方注释） ==="
 
     # ★ 2026-12-09 / 审计 G-114：部署后最小冒烟 —— is-active 只证明进程在，不证明能跑。
     #   做法：临时挂 runtime drop-in 打开 DDCJ_AI_SELFTEST（不动板上常驻配置），重启后

@@ -42,6 +42,8 @@ OVERWRITE = [
     "/etc/systemd/system/ddcj-hmi.service",  # Modbus 端点随载体变（真板 ttyS1 / 开发板 ttyS4）
     "/etc/rc.local",                         # ★ ADB 断链修复：otg_mode host → peripheral
     "/etc/systemd/system/ddcj-hmi.service.d/zzz-ai.conf",   # AI 取帧源 → /dev/video0
+    # ★ 2026-12-15：渲染后端 eglfs（覆盖基线里的 VNC debug 配置）
+    "/etc/systemd/system/ddcj-hmi.service.d/zzz-eglfs.conf",
     "/etc/systemd/system/usb-mount-all.service",
     "/etc/systemd/system/usb-mount@.service",
     "/etc/systemd/system/usb-umount@.service",
@@ -71,6 +73,7 @@ MODES = {
     "ddcj-hmi.service":                 0o644,
     "ddcj-ipc-discover.service":        0o644,
     "zzz-ai.conf":                      0o644,
+    "zzz-eglfs.conf":                   0o644,
     "zzz-ipc-auto.conf":                0o644,
     "usb-mount-all.service":            0o644,
     "usb-mount@.service":               0o644,

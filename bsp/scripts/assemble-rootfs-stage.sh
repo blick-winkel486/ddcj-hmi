@@ -35,6 +35,8 @@ SINGLES=(
   "etc/rc.local"
   "etc/systemd/system/ddcj-hmi.service"
   "etc/systemd/system/ddcj-hmi.service.d/zzz-ai.conf"
+  # ★ 2026-12-15：出厂渲染后端从 VNC debug 切回 eglfs（真板 12-04 已验证）
+  "etc/systemd/system/ddcj-hmi.service.d/zzz-eglfs.conf"
   # ★ 2026-12-14：柜内 IPC 自动发现（热插拔即插即显）
   "etc/systemd/system/ddcj-ipc-discover.service"
   "etc/systemd/system/ddcj-hmi.service.d/zzz-ipc-auto.conf"

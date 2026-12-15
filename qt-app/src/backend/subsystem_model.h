@@ -272,6 +272,11 @@ signals:
     void pdChanged(); void eventsChanged(); void videoChanged();
     void envChanged(); void mechChanged(); void arcChanged();
     void infraredChanged(); void faceChanged(); void fileChanged(); void settingsChanged();
+    // ★ 2026-12-15：本次 settingsChanged 属于**强制刷新**（参数批次失败后按主板真值纠偏）。
+    //   参数页必须据此重填输入框并重置草稿基线 —— 只发 settingsChanged 不够：
+    //   输入框的 text 绑定在页面 onCompleted 的 refillInputs() 赋初值时就被撕断，
+    //   程序改 m_settings 不会回显到框里（见 ParamSettings.qml 的 refillInputs 注释）。
+    void settingsForcedRefresh();
     void recordBlockChanged();          // 记录区读到新内容（界面据此刷新）
     // ★ 2026-12-10 / 审计 G-045：原名 settingApplied 在**入队时逐项发出**，而批次
     //   后续仍可能 Fail/Reject/Blocked —— 它只能表示"已提交、等待主板确认"，不是

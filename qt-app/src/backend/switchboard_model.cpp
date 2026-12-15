@@ -922,12 +922,13 @@ void SwitchBoardModel::expirePending() {
     for (int i = m_txn.m_awaitAck.size() - 1; i >= 0; --i) {
         if (now - m_txn.m_awaitAck.at(i).sentAt <= 1500) continue;
         const Pending& cur = m_txn.m_awaitAck.at(i);
-        // a. 超时回读复核：有回读位 + 数据新鲜 + 当前值==期望 + 基线不匹配
-        // ★ G-042：离开式口径（摘牌）下"值已离开 3"本身就是变化证据 ——
-        //   停电/接地底态下基线可能本来就等于离开值，不能再要求基线不同，否则
-        //   超时回执复核会漏判。其它回读语义（整字/单 bit）仍走基线判据。
-        const bool rbMoved = cur.rbNotEqual || !cur.rbBaselineValid
-                             || cur.rbBaseline != readbackValue(cur.rbAddr);
+        // a. 超时回读复核：有回读位 + 数据新鲜 + 当前值==期望 + 基线证明真的变了。
+        //    ★ 2026-12-15：基线判据抽到 write_state::readbackShowsChange，
+        //    与 ack→回读路径共用一份（含 G-042 离开式豁免、基线无效放行）。
+        const bool rbMoved = write_state::readbackShowsChange(
+            cur.rbBaselineValid, cur.rbBaseline,
+            cur.hasRb ? readbackValue(cur.rbAddr) : 0, cur.rbNotEqual,
+            /*slackMode=*/cur.rbSlack > 0);
         if (cur.hasRb && modbusDataFresh() && readbackMatches(cur) && rbMoved) {
             const Pending p = m_txn.m_awaitAck.takeAt(i);
             feedback(QString("%1 已生效（超时未回执，回读已变为期望值）").arg(p.label), true);
@@ -979,7 +980,17 @@ void SwitchBoardModel::expirePending() {
     for (int i = m_txn.m_pending.size() - 1; i >= 0; --i) {
         // 常态是"既没回读命中、也没到 3.5s"，这一趟什么都不做 —— 用 const 引用判，
         // 只在真要摘除时才拷一份（removeAt 之后引用就失效了）。这条每 200ms 跑一次。
-        if (readbackMatches(m_txn.m_pending.at(i))) {
+        const Pending& pend = m_txn.m_pending.at(i);
+        // ★ 2026-12-15：ack→回读路径原来只判"值==期望"，没有基线判据。
+        //   0x0104 合并态下外部机械挂牌已置 3，再点一次"挂牌"（expect=3）
+        //   会立刻命中并把 m_ctrlMask bit1 写成"本屏下的" —— 认领外部挂牌，
+        //   正是 Q8 歧义要防的事故级误判。与超时复核路径共用 change 判据：
+        //   必须通过基线证明状态在本次下发期间真的变了（Q8 根治前屏侧只能"不认领"）。
+        const bool changed = write_state::readbackShowsChange(
+            pend.rbBaselineValid, pend.rbBaseline,
+            pend.hasRb ? readbackValue(pend.rbAddr) : 0, pend.rbNotEqual,
+            /*slackMode=*/pend.rbSlack > 0);
+        if (changed && readbackMatches(pend)) {
             const Pending p = m_txn.m_pending.at(i);
             m_txn.m_pending.removeAt(i);
             // 回读确认成功 = 唯一能证明"闭锁类操作到底是谁做的"的时刻（点表缺口 Q8）
@@ -1764,11 +1775,14 @@ void SwitchBoardModel::applyConfigBlock(const QVector<quint16>& r) {
     emitStateIfDirty();
     // ★ 2026-12-09 H1：设置页显示的一直是构造默认值（含密码 1234），
     //   真值从未回填 → 用户不改直接点"应用并下发"会把默认值写回主板。
-    //   这里在配置区**首次读全**时把真值抛给 SubsystemModel 回填一次。
-    if (!m_cfgAnnounced) {
-        m_cfgAnnounced = true;
-        emit configApplied(m_cfg);
-    }
+    // ★ 2026-12-15：原来这里的 `if (!m_cfgAnnounced)` 让 configApplied
+    //   一辈子只发一次，而 SubsystemModel::syncSettingsFromConfig() 是它
+    //   唯一的接收端 —— 于是 K06 那套 dirty/pending/forceRefresh 判据
+    //   在首轮之后全部变成死代码：批次失败置起的 m_forceSettingsRefresh
+    //   永远等不到下一次回读，用户请求值一直挂在界面上冒充主板真值。
+    //   门控本来就写在接收端（cfg_sync.h::mayRefreshDisplay +
+    //   SubsystemModel 自己的快照比较），发送端只需每次读到配置区都发。
+    emit configApplied(m_cfg);
 }
 
 // 无线测点部位名：点表无部位名寄存器，只能存屏侧本地
@@ -2212,7 +2226,12 @@ void SwitchBoardModel::applyParamBatch(const QVariantList& items) {
     //   旧入口对每项 toUInt 后直接截成 quint16（65536→0、-1→65535），
     //   且非法项只是 continue，合法项仍会写；现在数量/类型/重复地址/逐点白名单/
     //   raw 合法域任一失败都整批拒绝，杜绝半批写入与静默截断。
-    const PT::ParamItemError batchError = PT::validateParamBatch(items);
+    // ★ 2026-12-15：参数批次允许带 skip 项（波特率枚举未定，屏侧故意不下发）。
+    //   历史上这里用默认 allowSkip=false → validateParamItem 对 skip 项返回
+    //   Skipped → 整批一帧不发；而 SubsystemModel::applySettings() 恒塞入
+    //   baud skip 项，等于参数保存 100% 失败。门控下沉到本函数：校验放行
+    //   skip 项，下方循环真正跳过它、记进 skipped 供 K43 的"部分未下发"口径使用。
+    const PT::ParamItemError batchError = PT::validateParamBatch(items, /*allowSkip=*/true);
     if (batchError != PT::ParamItemError::None) {
         const QString why = QString::fromUtf8(PT::paramItemErrorText(batchError));
         auditRaw(QStringLiteral("参数"), QStringLiteral("参数保存"),
@@ -2230,6 +2249,13 @@ void SwitchBoardModel::applyParamBatch(const QVariantList& items) {
         const QString label0 = m.value("label").toString();
         const QString label = label0.isEmpty()
             ? QString("参数 0x%1").arg(addr, 4, 16, QChar('0')) : label0;
+        // skip 项只记录原因、不组帧（如 baud=0x0001 的 val=0 只是占位，
+        // 绝不能写进主板；否则就是把"故意不下发"变成"写了个未知枚举")。
+        const QString skip = m.value(QStringLiteral("skip")).toString();
+        if (!skip.isEmpty()) {
+            skipped << (label0.isEmpty() ? label : label + QStringLiteral("：") + skip);
+            continue;
+        }
         if (addr < m_cfg.size() && m_cfg.at(int(addr)) == val) { ++unchanged; continue; }
         todo.append(Item{addr, val, label});
     }

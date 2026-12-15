@@ -30,6 +30,20 @@ bool txnExpired(qint64 ageMs, qint64 limitMs);
 //   mask = 0xFFFF → 整字比较；mask = (1u << bit) → 单 bit 比较（expect 需已按位对齐）。
 bool readbackMatches(quint16 value, quint16 expect, quint16 mask);
 
+// ★ 2026-12-15：回读"真的发生了这次变化"的证据判据。
+//   仅有 `readbackMatches(当前值, 期望)` 不够：0x0104 合并态下，外部机械挂牌
+//   已把值置 3，此时再点一次"挂牌"（expect=3）会立刻命中 → 屏侧把外部造成
+//   的状态认领成自己下的（写 m_ctrlMask bit1），正是 Q8 歧义要防的事故。
+//   必须用"下发前基线 ≠ 当前回读值"证明状态在本次操作期间真的变了。
+//   · baselineValid=false → 基线没读到，无法反证，按历史口径放行（不新增误拦）；
+//   · rbNotEqual（摘牌"离开某值"）→ 值离开本身就是变化证据，豁免基线（G-042）；
+//   · slackMode（对时秒寄存器，rbSlack>0）→ 该寄存器自己会随时间走，
+//     "基线≠当前"既可能由写入造成、也可能只是时钟跳了一秒，两边都不能当证据；
+//     要求它等于放弃确认（写进去的秒值恰好等于基线就永远等不到），故豁免。
+//   这些例外与超时复核路径的 rbMoved 判据完全一致，两条路径共用同一函数。
+bool readbackShowsChange(bool baselineValid, quint16 baseline,
+                         quint16 current, bool notEqualMode, bool slackMode = false);
+
 // 超时延长是否可用：只给一次，且必须该帧仍在主站队列/在途。
 bool graceEligible(bool graceUsed, bool stillPending);
 

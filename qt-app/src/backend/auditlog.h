@@ -128,11 +128,11 @@ signals:
     void healthChanged(bool healthy, const QString& why);
 
 private:
-    using TaskCallback = std::function<void()>;
-    using TaskConnection = std::function<void(const TaskCallback&)>;
-    // 一个串行后台任务通道：创建/中断/等待都由调用线程执行，worker 只碰值快照。
-    // QObject 信号绝不跨线程调用槽；完成结果统一回到调用线程事件循环。
-    bool startTask(const TaskConnection& connectWorker);
+    // ★ 2026-12-15：一个串行后台任务通道。worker 是**在后台线程里执行**的实体
+    //   （旧签名 TaskConnection 只把 worker 当参数交给调用线程同步跑，
+    //    QThread 空转 → 导出/清空仍卡 GUI，假异步）。
+    //   中断由析构/调用方 requestInterruption；完成结果统一 queued 回到本对象线程。
+    bool startTask(std::function<void()> worker);
     void finishTask();
     static QString exportCsvOnConnection(QSqlDatabase db, const QString& path,
                                          const QString& fromIso, const QString& toIso,

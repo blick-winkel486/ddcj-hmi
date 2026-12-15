@@ -118,6 +118,31 @@ PageBase {
             }
         }
     }
+    // ★ 2026-12-15：主板配置区真值回填后，必须**命令式**写回输入框。
+    //   原因：onCompleted 的 resetDraft() 已经给每个 Input.text 赋过一次值，
+    //   QML 的 `text: page.st[key]` 绑定在那一刻就断了 —— 之后只改 m_settings
+    //   不会让框里的数字变。这里补上"后端刷新 → 前端重填"这根线：
+    //     · 非脏且无输入框在编辑：安全回填；
+    //     · 强制刷新（参数批次失败后按主板真值纠偏）：连草稿基线一起重置，
+    //       否则"改回原值 = 不脏"会对着过期快照判断（cfg_sync::shouldRebaseDraft）。
+    //   ★ 为什么要单独判 activeFocus：草稿只在 onEditingFinished 时才变脏，
+    //     光看 isDirty 挡不住"软键盘已弹出、正在输入但还没点完成"那一段 ——
+    //     K06 原文要求"避免简单每次覆盖用户正在编辑的值"，这里就是那个边界。
+    function anyInputFocused() {
+        for (var k in inputRegistry) {
+            var c = inputRegistry[k]
+            if (c && c.activeFocus) return true
+        }
+        return false
+    }
+    Connections {
+        target: AppCore.subsys
+        function onSettingsChanged() {
+            if (!page.draft.isDirty() && !page.anyInputFocused())
+                page.refillInputs(AppCore.subsys.settings)
+        }
+        function onSettingsForcedRefresh() { page.resetDraft() }
+    }
     // 锁定原因提示（原来统一显示"密码错误，请重试"，锁定时也说错了原因）
     property string paramLockMsg: ""
     // ★ K43：保存结果提示（区分"已下发 / 未下发 / 校验失败"三种）。

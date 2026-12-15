@@ -97,6 +97,7 @@ private:
     // 但记录区仍按连续失败三次停读，且绝不计入主链路断连次数。
     void onRecordReadFailed(int code);
     void connectLinkSignals();
+    bool m_linkSignalsConnected = false;  // 防重复 start() 造成 linkChanged 重复接线
     void onReadOk(const QVector<quint16>& regs);
     // 记录区一帧最多 125 字，161/141 字必须拆两帧读：轮换与拼接状态在 RecordReader 里，
     // 这里只负责"轮到哪个区"并发起第一帧。

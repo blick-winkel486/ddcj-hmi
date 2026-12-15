@@ -523,7 +523,7 @@ bool AuditLog::exportCsvAsync(const QString& fromIso, const QString& toIso,
                               const std::function<void(const QString&, int, const QString&)>& finished) {
     if (!m_ready || m_path.isEmpty() || !finished) return false;
     const QString path = m_path;
-    return startTask([this, path, fromIso, toIso, finished](const TaskCallback& requestQuit) {
+    return startTask([this, path, fromIso, toIso, finished]() {
         int written = 0;
         QString error;
         const QString conn = QStringLiteral("ddcj_audit_export");
@@ -545,10 +545,11 @@ bool AuditLog::exportCsvAsync(const QString& fromIso, const QString& toIso,
             }
         }
         QSqlDatabase::removeDatabase(conn);
-        QMetaObject::invokeMethod(this, [this, file, written, error, requestQuit, finished]() {
+        QMetaObject::invokeMethod(this, [this, file, written, error, finished]() {
+            // ★ 2026-12-15：回调里只有 finished()，不再有 requestQuit() —— 旧代码
+            //   在 finished()（可能销毁本对象）之后才构造 QPointer 守卫并调
+            //   requestQuit，既是 UB 也已无必要（QThread::create 随线程函数返回而结束）。
             finished(file, written, error);
-            QPointer<AuditLog> guard(this);
-            if (requestQuit && guard) requestQuit();
         }, Qt::QueuedConnection);
     });
 }
@@ -574,19 +575,24 @@ int AuditLog::purgeAll() {
     return before;
 }
 
-bool AuditLog::startTask(const TaskConnection& connectWorker) {
+bool AuditLog::startTask(std::function<void()> worker) {
     if (m_taskBusy) return false;
     m_taskBusy = true;
-    auto* thread = new QThread(this);
-    m_taskThread = thread;
-    // finished/销毁都在调用线程；worker 只返回结果，不直接碰 GUI/QObject。
-    QObject::connect(thread, &QThread::finished, this, [this, thread]() {
-        if (m_taskThread == thread) m_taskThread = nullptr;
-        finishTask();
-        thread->deleteLater();
+    // ★ 2026-12-15：worker 现在就是线程体（与 maintainAsync 同款 QThread::create）。
+    //   旧实现 `connectWorker(...)` 在调用线程同步执行完整导出/清空，
+    //   thread->start() 反在工作做完之后才调用 —— GUI 冻结期间 Modbus 超时
+    //   定时器停摆，闭锁屏会误报"通信中断"，且 requestInterruption 指向空转线程。
+    m_taskThread = QThread::create([this, worker]() {
+        worker();                       // 整条 SQLite 导出/清空跑在后台线程
     });
-    connectWorker([thread]() { QMetaObject::invokeMethod(thread, "quit", Qt::QueuedConnection); });
-    thread->start();
+    QObject::connect(m_taskThread, &QThread::finished, this, [this]() {
+        m_taskThread = nullptr;
+        finishTask();
+    });
+    // QThread::create 对象不挂在 this 下，finished 后必须自行 deleteLater，
+    // 否则每次导出/清空都漏一个 QThread（旧 new QThread(this) 靠父子关系回收）。
+    QObject::connect(m_taskThread, &QThread::finished, m_taskThread, &QObject::deleteLater);
+    m_taskThread->start();
     return true;
 }
 
@@ -597,7 +603,7 @@ void AuditLog::finishTask() {
 bool AuditLog::purgeAllAsync(const std::function<void(int, const QString&)>& finished) {
     if (!m_ready || m_path.isEmpty() || !finished) return false;
     const QString path = m_path;
-    return startTask([this, path, finished](const TaskCallback& requestQuit) {
+    return startTask([this, path, finished]() {
         int removed = -1;
         QString error;
         {
@@ -628,12 +634,9 @@ bool AuditLog::purgeAllAsync(const std::function<void(int, const QString&)>& fin
             QSqlDatabase::removeDatabase(conn);
         }
         // 通过 queued invocation 交付到创建任务的对象线程，worker 已释放数据库连接。
-        QMetaObject::invokeMethod(this, [this, removed, error, requestQuit, finished]() {
+        QMetaObject::invokeMethod(this, [this, removed, error, finished]() {
             invalidateStats();
             finished(removed, error);
-            // 终态回调可能销毁审计对象；只有仍存活时才请求后台事件循环退出。
-            QPointer<AuditLog> guard(this);
-            if (requestQuit && guard) requestQuit();
         }, Qt::QueuedConnection);
     });
 }
