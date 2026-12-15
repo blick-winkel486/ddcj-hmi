@@ -30,12 +30,11 @@
 
 | 部分 | 数量 | 行数 |
 |---|---|---|
-| C++ 模块（`src/backend/`） | 18 个类 + 3 个纯头文件 | 11,177 |
-| 程序入口（`src/main.cpp`） | 1 | 200 |
-| QML 界面（`src/qml/`） | 21 个文件 | 4,006 |
-| **合计** | | **约 15,400 行** |
+| C++ 模块（`src/backend/`） | 按类拆分，63 个 `.h` / 31 个 `.cpp`（2026-12-15 实测） | 以源码为准 |
+| 程序入口（`src/main.cpp`） | 1 | 以源码为准 |
+| QML 界面（`src/qml/`） | 18 个独立页 · 5 个一级 Tab（另有若干 `*Card.qml` 组件） | 以源码为准 |
 
-行数不是重点，重点是这些行**分布在 19 个互不认识的类里**，而不是堆在少数几个大文件里。
+数量与行数会随迭代变化，**不要引用旧快照**；现行口径见 `docs/status/项目现状.md`。重点是代码**分布在互不认识的多个类里**，而不是堆在少数几个大文件里。
 
 ## 1.2 一句话结构
 
@@ -85,17 +84,16 @@ qt-app/
 ├── qml.qrc                 全部 QML 打进二进制（部署只需一个可执行文件）
 ├── src/
 │   ├── main.cpp            入口：日志 → 信号 → 建 AppCore → 起 QML 引擎
-│   ├── backend/            全部 C++ 业务，18 个类 + 3 个契约头
-│   │   ├── backend.h       聚合 include（只为兼容 main.cpp 的老写法）
+│   ├── backend/            全部 C++ 业务，按类拆分（63 个 .h / 31 个 .cpp）
 │   │   ├── backend_util.h  跨模块纯函数（路径、格式化、CSV 转义）
 │   │   ├── point_table.h   寄存器地址常量，只有地址没有实现
-│   │   └── *.h / *.cpp     一个类一对
+│   │   └── *.h / *.cpp     一个类一对；main.cpp 直接 include 具体模块头
 │   └── qml/
 │       ├── main.qml        窗口骨架：顶栏 / 页面宿主 / 抽屉 / 熄屏 / 认证
 │       ├── BottomNav.qml   底部 5 个一级入口
 │       ├── FaceAuthDialog.qml  人脸认证弹层
 │       ├── components/     4 个通用零件
-│       └── pages/          14 个页面
+│       └── pages/          18 个独立页（另有若干 *Card.qml 组件）
 └── tests/                  纯函数单测（info_parse、modbusclient 的 CRC 与切帧）
 ```
 
@@ -104,7 +102,7 @@ qt-app/
 | 规则 | 为什么 |
 |---|---|
 | 一个类一对 `.h/.cpp` | 改一个模块只编一个单元；拆分前是几个几千行的巨型文件，改一行全量重编 |
-| `backend.h` 只是聚合 include | 保留它是为了让 `main.cpp` 的 `#include "backend.h"` 不用改；**新代码必须 direct include 具体模块头**，否则拆文件白拆 |
+| main 直接 include 具体模块头 | 旧的聚合头 `backend.h` 已删除（`d6b7ef3`）；main.cpp 现在直接 include `app_core.h` / `switchboard_model.h` 等，不要再加回聚合层 |
 | `backend_util.h` 只放「两个以上模块都用」的纯函数 | 一旦变成杂物间，拆分的收益会被抵消 |
 | `point_table.h` 只放地址常量 | 点表是唯一数据契约，改点表=只改这一个文件，跑快照脚本看影响面 |
 | QML 全部进 `.qrc` | 板上部署只需一个可执行文件，不存在「资源丢了一个文件界面空白」 |
@@ -170,13 +168,12 @@ qt-app/
 | `AiVision` | aivision.h/.cpp | 122 / 1122 | 取帧 + 人脸检测（RKNN） | 优先复用预览那一帧，不新开 RTSP 会话（省一路解码；相机允许多路并发，见 `reference/板端环境与外设接入基线.md` §14）；换 MIPI 只改 `grabFrame()` |
 | `InferenceManager` | inference_manager.h/.cpp | 117 / 240 | 推理线程 / 模型加载 / sim 标记 | 跑在独立线程 `ai-infer`；比对查库必须回主线程；没模型如实标 sim |
 
-## 3.7 契约与工具（3 个纯头文件）
+## 3.7 契约与工具（2 个纯头文件）
 
 | 文件 | 内容 | 规则 |
 |---|---|---|
 | `point_table.h` | 全部寄存器地址与线圈编号 | 只放常量，不放实现；点表是最硬的契约 |
 | `backend_util.h` | 路径、文本、格式化等纯函数 | 只放跨模块共用的 |
-| `backend.h` | 聚合 include | 只作兼容层，新代码别从这借类型 |
 
 ---
 
@@ -257,7 +254,7 @@ AppCore.audit       → 操作记录、导出、清理
 
 1. **跨线程一律 `QueuedConnection`。** 后台线程只产出数据，不碰 UI、不碰库。
 2. **SQLite 连接归属创建它的线程。** 三个人脸/历史/审计库都是主线程连接，AI 线程算完把结果丢回来入库。
-3. **模块之间只 `#include` 对方的头**，不 include `.cpp`，也不为了省事从 `backend.h` 借类型。
+3. **模块之间只 `#include` 对方的头**，不 include `.cpp`，也不加回聚合头（旧的 `backend.h` 已删，main 直接 include 具体模块头）。
 
 ---
 
@@ -496,8 +493,8 @@ AppCore 里 new + 暴露属性
 | OpTrace | optrace.h | .cpp | 52 / 208 |
 | RecordStore | record_store.h | .cpp | 43 / 138 |
 | InfoParse | info_parse.h | .cpp | 66 / 136 |
-| 纯头文件 | backend.h / backend_util.h / point_table.h | — | 24 / 76 / 110 |
+| 纯头文件 | backend_util.h / point_table.h | — | 76 / 110 |
 
-## B. QML（21 个文件 / 4,006 行）
+## B. QML（文件数与行数以磁盘为准）
 
-骨架 3（`main` 344 / `BottomNav` 39 / `FaceAuthDialog` 269）+ 组件 4（113 行合计）+ 页面 14（3,241 行）。
+骨架 3（`main` / `BottomNav` / `FaceAuthDialog`）+ 组件 + `pages/`：**18 个独立页 · 5 个一级 Tab**（现行口径见 `docs/status/项目现状.md`）。
