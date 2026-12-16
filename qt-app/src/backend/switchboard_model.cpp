@@ -584,7 +584,7 @@ bool SwitchBoardModel::doWrite(quint16 addr, quint16 val, bool isCoil, const QSt
                                bool hasRb, quint16 rbAddr, int rbBit, quint16 rbExpect,
                                bool quiet, const QString& ctrl, const QString& key,
                                const QString& cat, bool rbNotEqual, quint16 rbLeaveFrom,
-                               int rbSlack) {
+                               int rbSlack, bool rbIdempotent) {
     if (!modbusLive()) return false;
 
     // ★ 第二轮审计 K05（2026-12-12）：控制状态不成立时，后端也要 fail-closed。
@@ -682,6 +682,7 @@ bool SwitchBoardModel::doWrite(quint16 addr, quint16 val, bool isCoil, const QSt
     p.sentAt = frame_watch::monotonicMs();
     p.hasRb = hasRb; p.rbAddr = rbAddr; p.rbBit = rbBit; p.rbExpect = rbExpect;
     p.rbNotEqual = rbNotEqual; p.rbLeaveFrom = rbLeaveFrom; p.rbSlack = rbSlack;
+    p.rbIdempotent = rbIdempotent;
     // ★ G-006（2026-12-09）：下发前取回读基线，供 1.5s 超时回读复核用。
     //   只有"现在读得到"才算基线有效（配置区可能还没读全，readbackValue 会返回 0，
     //   那是"没有值"不是"值是 0"，必须用 Valid 区分，否则会把正常下发误判成"没变"）。
@@ -928,7 +929,7 @@ void SwitchBoardModel::expirePending() {
         const bool rbMoved = write_state::readbackShowsChange(
             cur.rbBaselineValid, cur.rbBaseline,
             cur.hasRb ? readbackValue(cur.rbAddr) : 0, cur.rbNotEqual,
-            /*slackMode=*/cur.rbSlack > 0);
+            /*slackMode=*/cur.rbSlack > 0, /*idempotentMode=*/cur.rbIdempotent);
         if (cur.hasRb && modbusDataFresh() && readbackMatches(cur) && rbMoved) {
             const Pending p = m_txn.m_awaitAck.takeAt(i);
             feedback(QString("%1 已生效（超时未回执，回读已变为期望值）").arg(p.label), true);
@@ -989,7 +990,7 @@ void SwitchBoardModel::expirePending() {
         const bool changed = write_state::readbackShowsChange(
             pend.rbBaselineValid, pend.rbBaseline,
             pend.hasRb ? readbackValue(pend.rbAddr) : 0, pend.rbNotEqual,
-            /*slackMode=*/pend.rbSlack > 0);
+            /*slackMode=*/pend.rbSlack > 0, /*idempotentMode=*/pend.rbIdempotent);
         if (changed && readbackMatches(pend)) {
             const Pending p = m_txn.m_pending.at(i);
             m_txn.m_pending.removeAt(i);
@@ -2076,9 +2077,13 @@ void SwitchBoardModel::setManualOutput(int idx, bool on) {
         // ★ 第二轮审计 K01（2026-12-12）：回读位号必须走 PT::kRelayRbBit，
         //   不能再用 idx —— 除湿(idx2)/排风(idx3) 与 bit2/bit3 是交换的，
         //   直接传 idx 会让本路成功报"未生效"、另一路的旧状态冒充本路成功。
+        // ★ 2026-12-16：继电器回路状态可能已与目标一致（自动模式刚退回/值本来对），
+        //   同值是合法幂等写 → 豁免基线门（否则误报"未生效"）。
         if (!doWrite(quint16(coils[idx]), on ? 1 : 0, true,
                      QString("%1 %2").arg(label[idx]).arg(on ? "启动" : "停止"),
-                     true, PT::RELAY_STATE, PT::kRelayRbBit[idx], on ? 1 : 0)) return;
+                     true, PT::RELAY_STATE, PT::kRelayRbBit[idx], on ? 1 : 0,
+                     false, QString(), QString(), QStringLiteral("控制"),
+                     false, 0, 0, /*rbIdempotent=*/true)) return;
         emit operationLogged(QString("%1 %2").arg(label[idx]).arg(on ? "启动" : "停止"));
         return;
     }
@@ -2107,9 +2112,13 @@ void SwitchBoardModel::setAutoMode(int idx, bool autoOn) {
         }
         const quint16 cur = readbackValue(PT::MODE_SET);
         const quint16 val = quint16((cur & ~(1 << idx)) | (autoOn ? (1 << idx) : 0));
+        // ★ 2026-12-16：位域读改写是幂等写（该位本来就等于目标值时会写入同值），
+        //   豁免基线门，否则值不变会被误判成 3.5s 超时"未生效"。
         if (!doWrite(PT::MODE_SET, val, false,
                      QString("%1 切至%2模式").arg(label[idx]).arg(autoOn ? "自动" : "手动"),
-                     true, PT::MODE_SET, idx, autoOn ? 1 : 0)) return;
+                     true, PT::MODE_SET, idx, autoOn ? 1 : 0,
+                     false, QString(), QString(), QStringLiteral("控制"),
+                     false, 0, 0, /*rbIdempotent=*/true)) return;
         emit operationLogged(QString("%1 切至%2模式").arg(label[idx]).arg(autoOn ? "自动" : "手动"));
         return;
     }
@@ -2132,8 +2141,12 @@ void SwitchBoardModel::setControlInterface(bool on) {
 
 void SwitchBoardModel::clearEventLog() {
     if (modbusLive()) {
+        // ★ 2026-12-16：事件条数本来就是 0 时写前基线==回读==期望，清空空记录
+        //   是成功的幂等写 → 豁免基线门（否则误判未生效）。
         if (!doWrite(PT::COIL_CLR_EVENT, 1, true, "清除事件记录",
-                     true, PT::EVENT_NUM, -1, 0)) return;
+                     true, PT::EVENT_NUM, -1, 0,
+                     false, QString(), QString(), QStringLiteral("控制"),
+                     false, 0, 0, /*rbIdempotent=*/true)) return;
         emit operationLogged("清除事件记录");
         return;
     }
@@ -2185,14 +2198,20 @@ void SwitchBoardModel::syncTimeToBoard() {
         m_txn.m_batches[bid].note = QStringLiteral(
             "回读假设：主板把 0x000D~0x0012 存为设定值；若实现为影子时钟"
             "（读回 DS1302 当前值）则秒字会自然前进，秒帧按 ±%1s 容差判定、"
-            "其余帧严格比较。该假设屏侧无法单方验证，联调按 RK-04 核对写→读闭环。")
+            "其余帧严格比较写入值。对时属幂等写（年/月/日/时/分可能本来就与主机一致），"
+            "回读不变不判失败。该假设屏侧无法单方验证，联调按 RK-04 核对写→读闭环。")
             .arg(secSlack);
+        // ★ 2026-12-16：6 帧全部豁免基线门。基线门（readbackShowsChange）要求
+        //   "写前基线≠当前回读"来证明状态真的变了；对时写的是当前时间，年/月/日/
+        //   时/分极易等于主板当前值（尤其应用重启、主板时钟没停的情况）→ changed=false
+        //   → 3.5s 超时误报"未生效"，整批汇总显示对时未生效。秒帧另带 ±5s 容差。
         for (const auto& s : seq)
             doWrite(s.addr, s.val, false, QString("对时 0x%1").arg(s.addr, 4, 16, QChar('0')),
                     true, s.addr, -1, s.val, /*quiet=*/true,
                     QString(), QString(), QStringLiteral("控制"),
                     /*rbNotEqual=*/false, /*rbLeaveFrom=*/0,
-                    /*rbSlack=*/(s.addr == PT::SET_SECOND) ? secSlack : 0);
+                    /*rbSlack=*/(s.addr == PT::SET_SECOND) ? secSlack : 0,
+                    /*rbIdempotent=*/true);
         endBatch();
         // 6 帧逐条上屏会在 4 秒内刷满提示条 → 汇总成一条；每帧的成败仍在 run.log 里
         feedback(QString("对时：%1 项已下发（年/月/日/时/分/秒），等待主板确认").arg(6), true);

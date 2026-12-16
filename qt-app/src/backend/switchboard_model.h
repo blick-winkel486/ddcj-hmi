@@ -399,11 +399,13 @@ private:
                     const QString& key = QString(),
                     const QString& cat = QStringLiteral("控制"),
                     bool rbNotEqual = false, quint16 rbLeaveFrom = 0,
-                    int rbSlack = 0);
+                    int rbSlack = 0, bool rbIdempotent = false);
     // 配置区单寄存器下发（有回读位、记「参数」类审计）——参数设置页与设置类槽都用它
     bool    doWriteParam(quint16 addr, quint16 val, const QString& label) {
+        // 单值设置写入相同值是合法幂等写（值没变不代表未生效）→ 豁免基线门
         return doWrite(addr, val, false, label, /*hasRb=*/true, addr, -1, val,
-                       /*quiet=*/false, QString(), QString(), QStringLiteral("参数"));
+                       /*quiet=*/false, QString(), QString(), QStringLiteral("参数"),
+                       false, 0, 0, /*rbIdempotent=*/true);
     }
     double       m_wirelessAlm = 60.0;     // 0x0002 ÷10，配置区读回
     QVariantMap  m_deviceStatus;

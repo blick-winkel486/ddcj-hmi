@@ -40,9 +40,14 @@ bool readbackMatches(quint16 value, quint16 expect, quint16 mask);
 //   · slackMode（对时秒寄存器，rbSlack>0）→ 该寄存器自己会随时间走，
 //     "基线≠当前"既可能由写入造成、也可能只是时钟跳了一秒，两边都不能当证据；
 //     要求它等于放弃确认（写进去的秒值恰好等于基线就永远等不到），故豁免。
+//   · idempotentMode（2026-12-16）→ 合法的幂等写：对时年/月/日/时/分、位域读改写
+//     （MODE_SET）、继电器状态已一致、事件计数本来就是 0、单值配置设置 ——
+//     这些写"值不变"就是成功，套基线门会把正常成功误判成 3.5s 超时 NoChange。
+//     只对非歧义写置位；0x0104 挂牌等闭锁写必须为 false。
 //   这些例外与超时复核路径的 rbMoved 判据完全一致，两条路径共用同一函数。
 bool readbackShowsChange(bool baselineValid, quint16 baseline,
-                         quint16 current, bool notEqualMode, bool slackMode = false);
+                         quint16 current, bool notEqualMode,
+                         bool slackMode = false, bool idempotentMode = false);
 
 // 超时延长是否可用：只给一次，且必须该帧仍在主站队列/在途。
 bool graceEligible(bool graceUsed, bool stillPending);

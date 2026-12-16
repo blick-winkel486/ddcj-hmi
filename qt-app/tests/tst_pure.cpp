@@ -4218,6 +4218,15 @@ private slots:
         QVERIFY( write_state::readbackShowsChange(true, 42, 43, false, /*slackMode=*/true));
         // 无容差时同样输入必须要求变化 —— 证明豁免只对对时生效，没有把护栏整体放开。
         QVERIFY(!write_state::readbackShowsChange(true, 42, 42, false, /*slackMode=*/false));
+        // ★ 2026-12-16：幂等写豁免（对时年/月/日/时/分、位域读改写、继电器已一致、
+        //   清空已是 0 的计数、单值设置）：值不变是正常成功，不能要求"必须变"。
+        QVERIFY( write_state::readbackShowsChange(true, 2026, 2026, false,
+                                                  /*slackMode=*/false, /*idempotentMode=*/true));
+        QVERIFY( write_state::readbackShowsChange(true, 3, 3, false,
+                                                  /*slackMode=*/false, /*idempotentMode=*/true));
+        // 不豁免时同样输入仍被挡 —— 0x0104 挂牌的基线护栏没有被放开。
+        QVERIFY(!write_state::readbackShowsChange(true, 3, 3, false,
+                                                  /*slackMode=*/false, /*idempotentMode=*/false));
     }
 
     void writeGraceEligible()

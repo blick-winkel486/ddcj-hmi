@@ -141,7 +141,7 @@ if [ "$1" = "deploy" ]; then
     #   bsp/rootfs-payload/.../zzz-eglfs.conf）——界面直接出在 7 寸物理屏上，
     #   板上**没有** VNC 服务端了，别再让人去连 5900。
     #   临时要远程看界面（排障/截图）时，在板上挂一个反覆盖 drop-in 再重启：
-    #     printf '[Service]\nEnvironment=QT_QPA_PLATFORM=vnc:size=600x1024\n' \
+    #     printf '[Service]\nEnvironment=QT_QPA_PLATFORM=vnc:size=600x1024\nEnvironment=QT_QUICK_BACKEND=software\n' \
     #       > /etc/systemd/system/ddcj-hmi.service.d/zzz-vnc-debug.conf
     #     systemctl daemon-reload && systemctl restart ddcj-hmi
     #   看完删掉该文件再重启，恢复 eglfs（否则下次重启仍停在 VNC、物理屏黑）。
