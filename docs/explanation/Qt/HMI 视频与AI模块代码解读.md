@@ -236,7 +236,7 @@ IPC（rtspsrc）：     rtspsrc latency=0 ! decodebin ! videoconvert
   2 fps、CPU 190%；硬件 8 fps、CPU 约 19%。⚠ `mppjpegenc` 默认 `rc-mode=cbr` + `bps=0` 会把单帧压到
   约 11.8 KB（细节/色度全丢，看着又灰又糊），且此时 `q-factor` 完全无效；RGB 输入会 SIGSEGV。
   详见《板端调试/取景画质与编码链路排查.md》。
-- ~~必须显式转 RGB~~：该结论已作废 —— 早先"不转 RGB 编出来是灰度"的真实原因是 IQ 强制灰度（2026-12-11 已修），
+- 早期"必须显式转 RGB"的说法不成立：真实原因是 IQ 强制灰度（2026-12-11 已修，见 `docs/history/真板/GC2053彩色排查与修复.md`），
   现在 NV12 直供硬件编码，色彩正常。
 - `max-files=8` 只留最近 8 张；`readLatestJpg` 再按 `lastModified` 过滤掉超过 3 秒的旧帧，防止预热卡住时喂给模型一张"陈年旧照"。
 - **视频页正在预览时拒绝开预热**：预览帧就在手边，没必要多开一路解码（会话数不是瓶颈，12-14 实测）。
