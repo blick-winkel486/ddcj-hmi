@@ -201,7 +201,7 @@ const qreal s = qMin(box.width()/img.width(), box.height()/img.height());   // �
 static QString ipcUrlForSource(const QString &src)
 ```
 
-`DDCJ_AI_SOURCE` 支持四种写法：`ipc`/`ipc1` → `DDCJ_IPC1_URL`、`ipc2` → `DDCJ_IPC2_URL`、完整 `rtsp://`、`/dev/videoN`（MIPI/CSI）、本地 jpg/png（离线验模型）。`sourceDescription()` 把它翻译成一句人话显示在界面，离线验模型也能复用同一条链路 —— 这是把"配置"当"接口"设计的典型好处。
+`DDCJ_AI_SOURCE` 支持四种写法：`ipc`/`ipc1` → `DDCJ_IPC1_URL`、`ipc2` → `DDCJ_IPC2_URL`、完整 `rtsp://`、`/dev/videoN`（MIPI/CSI）、本地 jpg/png（离线验模型）。现行多任务配置优先读 `DDCJ_AI_JOBS`（例 `face=/dev/video0,helmet=/dev/video0,cabinet1=ipc1:sub,cabinet2=ipc2:sub`），逐任务解析、未设项回退 `DDCJ_AI_SOURCE`；统一入口为 `AiVision::sourceForJob(job)`（底层纯函数 `ai_cfg::resolvedJobSource()`），人脸/安全帽门控、预热、取帧与柜内任务都走它，不再各自直读 `DDCJ_AI_SOURCE`。`sourceDescription()` 按 Face 任务源翻译成一句人话显示在界面，离线验模型也能复用同一条链路 —— 这是把"配置"当"接口"设计的典型好处。
 
 ### 4.2 冷抓帧 captureViaGst：为什么要用"文件大小稳定"收尾
 
@@ -212,6 +212,9 @@ rtspsrc location=%1 latency=200 ! decodebin ! videoconvert ! videoscale
 
 - `rtspsrc` 和 `v4l2src` 都不会"录一帧就自己退"，没有 `num-buffers` 可用（`rtspsrc` 根本没这个属性），所以只能靠"文件大小连续两次不变且 > 2 KB"判断写完，最长等 8 秒再 kill。
 - **只定宽度 + 钉 PAR=1/1**：写死 `width=640,height=640` 会把 16:9 拉成正方形，脸被压扁，实测同一张脸相似度从 0.62 掉到 0.07。
+- **柜内确认帧只在网格化时裁一次 ROI**：冷抓不再把 ROI 填进 `CaptureSpec` 交给 `videocrop` 先裁，随后 `gridFromImage` 又用同一 ROI 二次裁切；现冷抓全幅，再按归一化 ROI 网格化一次，与基线/实时预览保持同一坐标空间。
+- **写盘原子化**：`saveSnapshot` 先写同目录 `.tmp` 再重命名成最终 `.jpg`，失败/中断删除临时文件，不残留半截 JPG。
+- **台账扫描覆盖审计导出子目录**：`scanAuxDirs`/`reconcileManagedFiles` 对 `data/audit` 递归一层，`audit/export/*.csv` 重启后仍在文件管理台账中。
 
 ### 4.3 预热流：把"随时能看一眼"变成常态
 
@@ -227,7 +230,7 @@ IPC（rtspsrc）：     rtspsrc latency=0 ! decodebin ! videoconvert
 
 设计要点：
 
-- 用独立 `QProcess` 而不是进程内 appsink，与预览那条路**完全隔离**，出问题只影响 AI。
+- 预热目标源取 `sourceForJob(Face)`；`stopWarmPipe` 只停管道、不清 `m_warmSrc`，切源重启不会回退到环境默认源。预热流现行已改进程内 appsink（见 `reference/板端环境与外设接入基线.md` §16.4）；首帧未落盘时 `FaceService::acquireFrame` 会等待重试直到首帧或超时，不再第一次 grab 空帧就返回空。
 - **帧率分档（2026-12-11）**：取景弹层 **8 fps**（原 15 fps 会把曝光时间压到 1/15 s，暗光下"越看越糊"）；
   常驻检测 **2 fps**。只留最近 8 张。
 - **两条分支的比例必须分开**：MIPI 走「ISP 全幅 1920×1080 → `videocrop left=640 right=640`（中间 640×1080）」；
@@ -590,7 +593,8 @@ ensureModel → grabFrame → detectFaces → 挑面积最大 → embedFace(128)
 | `DDCJ_IPC_CODEC`                        | 录像 depay 选择（h264/h265）                   | h264                       |
 | `DDCJ_RECORD_URI`                       | 老配置的录像地址兜底                               | 空                          |
 | `DDCJ_REC_SECS`                         | 覆盖录像时长（验证用）                              | 空                          |
-| `DDCJ_AI_SOURCE`                        | AI 取帧源（ipc1/ipc2/rtsp/`/dev/videoN`/jpg） | 空                          |
+| `DDCJ_AI_JOBS` | AI 多任务取帧源（逐任务优先，未设项回退 `DDCJ_AI_SOURCE`） | 不设 |
+| `DDCJ_AI_SOURCE` | AI 默认取帧源（ipc1/ipc2/rtsp/`/dev/videoN`/jpg） | 空 |
 | `DDCJ_AI_MODEL`                         | YuNet rknn 路径                            | `/root/models/yunet.rknn`  |
 | `DDCJ_HELMET_MODEL`                     | 安全帽 rknn 路径                              | `/root/models/helmet.rknn` |
 | `DDCJ_SFACE_MODEL`                      | SFace rknn 路径                            | `/root/models/sface.rknn`  |

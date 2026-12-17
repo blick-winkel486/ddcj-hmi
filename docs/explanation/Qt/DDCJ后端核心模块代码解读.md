@@ -417,15 +417,18 @@ void HistoryStore::sample(int pointId, double temp) {
         flushPending();                 // ① 先落盘
         rollupMinute();                 // ② 再聚合
         m_lastMinute = curMin;
-        // ③ 跨日？
-        const QString day = QDateTime::fromSecsSinceEpoch(curMin*60).date().toString("yyyy-MM-dd");
-        if (day != m_lastDay) { if (!m_lastDay.isEmpty()) rollupDay(); m_lastDay = day; }
-        // ④ 跨月？
-        const QString mo = day.left(7);
-        if (mo != m_lastMonth) { if (!m_lastMonth.isEmpty()) rollupMonth(); m_lastMonth = mo; }
-        // ⑤ 每个整点清一次过期数据
-        if ((curMin % 60) == 0) prune();
+        // ③ 跨日/跨月：聚合函数带日期/月参数并返回成功状态；失败记入重试集
+        if (day != m_lastDay) {
+            if (!m_lastDay.isEmpty() && !rollupDay(m_lastDay)) m_retryDays.insert(m_lastDay);
+            m_lastDay = day;
+            if (!m_lastMonth.isEmpty() && !rollupMonth(m_lastMonth)) m_retryMonths.insert(m_lastMonth);
+            m_lastMonth = day.left(7);
+        }
+        // ④ 每分钟边界重试之前失败的日/月聚合
+        if (!m_retryDays.isEmpty() || !m_retryMonths.isEmpty()) retryFailedAggregates();
     }
+    // ★ 过期清理不依赖整点采样：首轮或距上次清理满 1 小时即清理
+    if (m_lastPruneSec == 0 || ts - m_lastPruneSec >= 3600) { prune(); m_lastPruneSec = ts; }
     if (m_buf.size() >= 4096) flushPending();   // 防御：不无限占内存
 }
 ```
@@ -450,9 +453,10 @@ void HistoryStore::sample(int pointId, double temp) {
 
 首次运行时 `m_lastDay` 已被 `open()` 填成当天，所以这个判空主要防"对象未 open 就被 sample"的异常路径，避免拿空字符串去 `QDate::fromString()` 得到无效日期后做无意义聚合。
 
-**④ `if ((curMin % 60) == 0) prune()`**
+**④ 过期清理与跨日补算**
 
-只在"整点后的第一分钟内"的那次采样触发清理，即**每小时最多一次**。注释写"每小时清理一次过期数据"是准确的说法——但触发时机是"整点后的第一次采样"，不是严格的整点。
+- `prune()` 按距上次清理满 1 小时触发（首轮立即执行），不再依赖"整点后恰好有采样"；整点没采样时也会按时间间隔清理。
+- 日/月聚合 `rollupDay(day)` / `rollupMonth(mo)` 参数化并返回是否落库成功；跨日/跨月失败记入重试集，下一分钟边界重试。`open()` 末尾调用 `catchUpAggregates()`：对照 minute 表保留窗口内已有数据但 day/month 缺行的日期/月份逐项幂等补算（`INSERT OR REPLACE`），失败入重试集 —— 断电跨天/跨月不再永久缺天。
 
 **⑤ 4096 条防线**
 
@@ -505,13 +509,13 @@ void rollupMinute() {
 `[m*60, (m+1)*60)` 左闭右开，保证相邻分钟不重叠、不遗漏。`INSERT OR REPLACE` 靠复合主键 `(m,point)` 保证幂等。
 
 ```cpp
-void rollupDay() {
-  const QDate d = QDate::fromString(m_lastDay, "yyyy-MM-dd"); if (!d.isValid()) return;
+bool rollupDay(const QString& day) {
+  QDate d = QDate::fromString(day, "yyyy-MM-dd"); if (!d.isValid()) return false;
   const qint64 t0 = QDateTime(d, QTime(0,0)).toSecsSinceEpoch();
   const qint64 t1 = t0 + 86400;
   SELECT point, MAX(tmax), MIN(tmin), AVG(tavg), SUM(n) FROM minute
     WHERE m>=t0/60 AND m<t1/60 GROUP BY point
-  → INSERT OR REPLACE INTO day(d,point,tmax,tmin,tavg,n)
+  → 事务内 INSERT OR REPLACE INTO day(d,point,tmax,tmin,tavg,n)；任一条失败回滚并返回 false
 }
 ```
 
@@ -521,10 +525,10 @@ void rollupDay() {
 - 用 `QDateTime(d, QTime(0,0))` 而不是字符串拼接：**显式走本地时区**，与 `sample()` 里 `fromSecsSinceEpoch(...).date()` 的口径一致。
 
 ```cpp
-void rollupMonth() {
+bool rollupMonth(const QString& mo) {
   SELECT point, MAX(tmax), MIN(tmin), AVG(tavg), SUM(n) FROM day
-    WHERE d LIKE ? GROUP BY point     // 参数 = "2026-11%"
-  → INSERT OR REPLACE INTO month(mo,point,...)
+    WHERE d LIKE ? GROUP BY point     // 参数 = mo + "%"
+  → 事务内 INSERT OR REPLACE INTO month(mo,point,...)；失败回滚返回 false
 }
 ```
 
@@ -556,15 +560,17 @@ DELETE FROM month  WHERE mo < today-60月              // 60 月
 
 ```cpp
 QVariantList HistoryStore::daily(int pointId, int days) {
-    // ① 先查 day 表
+    // ① 先查 day 表（按 label 插入合并结果）
     SELECT d,tmax,tmin,tavg FROM day WHERE point=? ORDER BY d DESC LIMIT ?
-    → out.prepend({label: d.mid(5) /* "MM-DD" */, max, min, avg})
-    // ② 为空 → 从 minute 现场按天聚合
+    // ② 无论 day 表是否非空，缺失日期从 minute 现场按天聚合补齐（day 已有该 label 时以 day 为准）
     SELECT strftime('%Y-%m-%d', m*60,'unixepoch','localtime'),
            MAX(tmax), MIN(tmin), AVG(tavg) FROM minute
       WHERE point=? GROUP BY 1 ORDER BY 1 DESC LIMIT ?
+    // ③ 合并后按 label 升序输出、只保留最近 days 个桶并缓存到下一分钟 rollup
 }
 ```
+
+- 原来只有 day 表**整表为空**才兜底；断电跨天后 day 有旧行但缺新日期时，当天会一直不显示。现在改为按 `label` 合并：day 已有日期优先，缺失日期由 minute 补齐；`monthly` 同构（month 表 + minute 兜底）。
 
 三个设计点：
 
@@ -595,6 +601,8 @@ ts << QStringLiteral("日期,最高(℃),最低(℃),平均(℃)\n"); // ③ QSt
 **而数据行没问题**，因为数据来自 `QString`（`m["label"].toString()`）。
 
 返回值是**完整路径**而不是文件名，注释解释了原因：上层要拿它写进文件列表、再拷到 U 盘。返回 `QString()`（空）表示失败，上层据此提示。
+
+**落盘纪律（现行）**：写完检查 `ts.status() == QTextStream::Ok`、`f.flush()` 并 `fsync`（Windows `_commit`）；任何一步失败删除半成品并返回空，不再忽略关闭错误。
 
 ---
 
@@ -775,23 +783,18 @@ void tryRecoverCorrupt(const QString& path) {
 ```cpp
 void AuditLog::write(const Rec& r) {
     if (!m_ready) return;                   // ★ 审计失败绝不影响主流程
-    QSqlDatabase d = db();
-    if (!d.isOpen()) return;
-    const QDateTime now = QDateTime::currentDateTime();
-    INSERT INTO op_log(epoch,ts,category,action,target,val,result,reason,auth,user,src)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?);
-    ... addBindValue × 11 ...
-    if (!q.exec()) { m_err = ...; qWarning() << "[审计] 写入失败"; return; }
-    qInfo() << "[审计]" << r.action << "=>" << resultKey(r.result) << reason;
-    emit appended();
+    // ★ 审计修复 B7：带原始时间戳入待补写队列，再尝试落库
+    m_pendingWrites.append(PendingWrite{r, now.toSecsSinceEpoch(), tsText});
+    flushPendingWrites();                   // 失败则 1 s 后重试，不丢行
 }
 ```
 
-三个要点：
+四个要点：
 
 1. **`if (!m_ready) return;` 在最前面**，且注释强调"审计失败绝不影响主流程"。审计是**旁路**：写不进去要告警，但绝不能抛异常、不能阻塞、不能让一次"设置温度阈值"的操作因为审计库坏了而失败。这是可用性优先的正确取舍。
-2. **`epoch` 与 `ts` 取自同一个 `now`**：保证两个字段描述的是同一时刻。如果分别调 `currentSecsSinceEpoch()` 和 `currentDateTime()`，跨秒边界时会出现 `epoch=...59` 但 `ts=...:00` 的不一致，对账时很麻烦。
-3. **`emit appended()`** 在写入成功后发信号：QML 的"操作记录"页可以据此增量刷新，不必轮询。
+2. **`epoch` 与 `ts` 取自同一个 `now`**：保证两个字段描述的是同一时刻。如果分别调 `currentSecsSinceEpoch()` 和 `currentDateTime()`，跨秒边界时会出现 `epoch=...59` 但 `ts=...:00` 的不一致，对账时很麻烦；队列补写时保留原始 `epoch/ts`，不按补写时刻改写。
+3. **长锁不丢行**：主连接 `busy_timeout=15000`，`write()` 统一先入队；`flushPendingWrites()` 逐条 INSERT，遇锁（如长导出共享锁、大库 `VACUUM`）或写失败即保留剩余队列并安排 1 s 重试，成功后按原时间落库并 `emit appended()`。运行期降级仍会提示，但记录不丢；后台清理/导出/维护结束都会立即补写。
+4. **`emit appended()`** 在写入成功后发信号：QML 的"操作记录"页可以据此增量刷新，不必轮询。
 
 ### 3.8 段七：`count` / `recent` / `query`
 
@@ -868,13 +871,16 @@ m["result"].toString() == "ok" ? Ok :
 最后：
 
 ```cpp
-ts.flush(); f.close();
+// 现行：写到 fn + ".tmp"，检查流状态/flush/fsync 成功后 rename 到 fn；
+// 中断或失败删除 .tmp，不残留半成品 CSV
+ts.flush();
+if (ts.status() != QTextStream::Ok || !f.flush() || fsync(fd) != 0) { remove(tmp); return QString(); }
+f.close();
+if (!QFile::rename(tmp, fn)) { remove(tmp); return QString(); }
 if (outCount) *outCount = n;
-qInfo() << "[审计] 已导出" << n << "条 ->" << fn;
-return fn;
 ```
 
-先 `flush` 再 `close`：`QTextStream` 有自己的内部缓冲，`close()` 前必须 `flush`，否则最后一段数据可能丢。Qt 的 `QFile::close()` 会 flush 自己的缓冲，但 `QTextStream` 包装层的缓冲是独立的，必须显式 `flush()`。
+先 `flush` 再 `close`：`QTextStream` 有自己的内部缓冲，`close()` 前必须 `flush`，否则最后一段数据可能丢。现行还检查 `flush/fsync` 并原子重命名；导出按钮由 `AppCore::auditExportAsync()`（`Q_INVOKABLE`）在后台线程触发，完成后回主线程登记台账（文件管理扫描递归包含 `audit/export/`）。
 
 ### 3.10 段九：`purgeAll` / `purgeOlderThan`
 
@@ -1009,7 +1015,7 @@ int AuditLog::maintain(int days, qint64 maxBytes) {
 
 **`removed * 100 >= before * 15` 用乘法而不是除法**：避免整数除法 `removed / before` 恒为 0（除非 removed == before）。这是整数运算比较比例的标准技巧。注意这里有个边界：`before == 0` 时该条件短路为 false（`removed*100 >= 0` 其实是 true，但 `before > 0` 前置条件挡住了）。
 
-`maintain` 是**保留策略的统一入口**，把两道闸串起来：先按时间删（`purgeOlderThan`），再按体积删（`enforceSizeCap`），最后按需压实。**顺序有意义**：先删时间上该删的，再考虑体积——如果时间闸已经删够，体积闸就不必动。反过来先删体积可能会把"仍在保留期内但比较老"的记录提前删掉。
+`maintain` 是**保留策略的统一入口**，把两道闸串起来：先按时间删（`purgeOlderThan`），再按体积删（`enforceSizeCap`），最后按需压实。**顺序有意义**：先删时间上该删的，再考虑体积——如果时间闸已经删够，体积闸就不必动。反过来先删体积可能会把"仍在保留期内但比较老"的记录提前删掉。`maintainAsync` 的后台线程结束后会回到主线程调用 `invalidateStats()` 并 `flushPendingWrites()`，统计卡片下一次读取立即拿到清理后的条数与占用。
 
 ### 3.14 段十三：`stats`
 
@@ -1799,7 +1805,8 @@ SUM(tavg*n)/NULLIF(SUM(n),0)   -- 按样本数加权
 | 变量                                | 用途                                     |
 | --------------------------------- | -------------------------------------- |
 | `DDCJ_MODBUS`                     | Modbus 连接参数                            |
-| `DDCJ_AI_SOURCE`                  | AI 数据源（mock / real，决定是否 `setSeedDemo`） |
+| `DDCJ_AI_JOBS` | AI 多任务取帧源（逐任务优先，未设项回退 `DDCJ_AI_SOURCE`） |
+| `DDCJ_AI_SOURCE`                  | AI 数据源默认值（mock / real，决定是否 `setSeedDemo`） |
 | `DDCJ_IPC1_URL` / `DDCJ_IPC2_URL` | 两路摄像头 RTSP（含账号密码，日志中打码）                |
 | `DDCJ_RECORD_URI`                 | 录像输出                                   |
 | `DDCJ_RTU_TRACE`                  | RTU 报文追踪开关                             |

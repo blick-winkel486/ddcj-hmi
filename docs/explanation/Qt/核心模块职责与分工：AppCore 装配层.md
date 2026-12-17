@@ -109,6 +109,7 @@ public:
     // 审计库统计（界面"操作记录"页用）：条数 / 占用 / 保留策略 / 最早最晚
     Q_INVOKABLE QVariantMap auditStats() const;
     // 导出审计 CSV（界面按钮用）。成功会推一条顶部提示带路径，失败也推一条说明原因
+    Q_INVOKABLE bool auditExportAsync(const QString& fromIso, const QString& toIso);
     Q_INVOKABLE QString exportAudit(const QString& fromIso = QString(),
                                     const QString& toIso = QString());
     // 手动触发一次保留策略（时间 + 体积双闸）。也由 6 小时定时器自动调
@@ -132,7 +133,8 @@ public:
 `Q_INVOKABLE`：QML可调用的普通函数，无返回限制
 
 - `auditStats`：审计库统计信息，界面展示条数、占用大小、时间范围
-- `exportAudit`：按时间段导出审计CSV，返回文件路径；同时注册文件到文件管理列表
+- `auditExportAsync`：界面「导出」按钮实际调用的异步导出入口（**必须 `Q_INVOKABLE`**，否则 QML 调不到导致按钮失效），后台线程写 CSV，完成后回主线程提示并登记台账（`audit/export` 递归扫描）
+- `exportAudit`：同步版按时间段导出审计CSV，返回文件路径；同时注册文件到文件管理列表
 - `maintainAudit`：审计库双闸清理：**时间上限 + 体积上限，哪个先满足就清理旧数据**，6小时自动跑，也支持手动按钮触发
 - `clearAudit`：交付前清空测试审计数据，VACUUM收缩sqlite文件，**生产业务不能随便点**
 - `selfCheck`：整机自检，返回结构化检查条目，`logIt=true`才输出日志（手动点击重新检测；自动刷新不打日志，避免日志爆炸）
@@ -262,6 +264,8 @@ Modbus链路状态同步给model； Modbus读到信息块、配置块，交给Sw
 ```
 
 下发闭环：model持有modbus指针用来下发线圈/寄存器；modbus返回写回执，交给model处理状态（待确认、成功、失败）；批量参数保存，批量下发0x06，统一审计。
+
+> 现行（2026-12-17 审计修复 A2）：`SubsystemModel` 通过 `attachSettingDispatch` 注入的同步回调把参数批次交给 `SwitchBoardModel::applyParamBatch` 并取回实际入队帧数（`settingWriteBatch` 信号仅保留兼容兜底）。只有入队帧数 > 0 才提示“N 项已下发/保存成功”；控制未就绪或白名单/只读校验提前拒绝时也构造 `Pending` 并 `auditSettle(Blocked)`，零帧入队不报成功；模块地址统一按只读跳过，不再组帧下发。
 
 ```Plain
 // 操作过程录像：柜内/本机任一操作 → 两路柜内 IPC 同时起段
@@ -470,6 +474,9 @@ if (qEnvironmentVariableIsSet("DDCJ_SELFTEST")) {
 void AppCore::executeAuth(const QString& action, const QString& authMethod) {
     // 认证方式随操作一起交给审计（回执是异步的，那时再读成员已经张冠李戴）
     const QString method = authMethod.isEmpty() ? QStringLiteral("unknown") : authMethod;
+    // ★ 审计修复 B2：入口先清旧快照，并用 RAII 守卫保证安全帽拦截等所有 return 出口清空 m_auth
+    struct AuthSnapshotGuard { SwitchBoardModel* model; ~AuthSnapshotGuard() { if (model) model->setAuthContext(QString()); } } guard{m_model};
+    m_model->setAuthContext(QString());
     m_model->setAuthContext(method);
 
     // ★ 开一条操作轨迹：认证 → 动作 → 下发 → 回执 → 回读 → 审计 全部挂在这一个号上。
@@ -489,7 +496,7 @@ void AppCore::executeAuth(const QString& action, const QString& authMethod) {
         OpTrace::stage(QStringLiteral("动作"), QStringLiteral("未知动作码 %1").arg(action), false);
         qWarning() << "[认证] 未知动作码:" << action;
     }
-    m_model->setAuthContext(QString());     // 用完即清，别污染下一次操作
+    // 离开函数时 guard 清空身份快照；invalidateAuth() 作废会话时也同步清空。
 }
 ```
 
@@ -497,8 +504,8 @@ void AppCore::executeAuth(const QString& action, const QString& authMethod) {
 
 1. 认证方式（人脸/密码）立刻保存，因为后面异步回执回来的时候，上下文已经变了，晚了就分不清是人脸还是密码操作
 2. 操作轨迹：开始一条链路，记录认证阶段、动作阶段；**不能在这里end()**，因为modbus下发是异步，回执要很久之后才回来；靠全局idleTick定时器检测空闲，自动收尾一条轨迹
-3. 动作码分发：字符串action匹配，执行对应的高危操作
-4. 用完清空认证上下文，防止串到下一次操作
+3. 动作码分发：字符串action匹配，执行对应的高危操作；安全帽拦截等早退路径也由 RAII 守卫清空身份快照
+4. 入口与所有出口统一清空 `m_auth`，`invalidateAuth()` 同步清空，防止残留快照绕过一次性句柄语义
 
 ---
 

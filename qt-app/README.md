@@ -540,7 +540,7 @@ QImage、再整帧上传成纹理（1024×600×3B×15fps ≈ 27 MB/s），与 so
 **⚠ 本节所有阈值都是待验证口径，真板 eglfs 下尚未实测**（AGENTS.md 亦列为未验项）。
 
 **测试拓扑（三负载同开）**：两路真 IPC（主/子码流各一）+ 录像在录一路 + AI 三模型常驻
-（`DDCJ_AI_SOURCE` 指板载 MIPI 或 ipc2），连续 30 分钟。
+（`DDCJ_AI_JOBS` 按任务指定 `face/helmet` 取 MIPI `/dev/video0` 或回退 `DDCJ_AI_SOURCE`），连续 30 分钟。
 
 ```bash
 # 板上：手工起（别走 systemd，方便看 stderr）
@@ -658,7 +658,7 @@ qmake && make -j$(nproc)
 | 屏上写「测试画面」/ 认证弹层没有实时画面 | 摄像头没配（`DDCJ_IPC*_URL` 为空），见 §0.2 ①；不是解码坏了 |
 | 日志和记录里的时间是 2024 年 | 开发板 RTC 未同步，见 §0.1。时间本来就靠主板对时下发，开发阶段没接主板所以没处校，不影响功能 |
 | 日志里出现 `TIOCSRS485 写失败` | **预期行为**：本板该 ioctl 只读不写，DE 方向由硬件 TX 自动换向电路独占（用户态仅 `tcdrain`），见 §0.2 ②（更正 2026-12-09，G-116） |
-| AI 一直不出结果 | 先看 `DDCJ_AI_SOURCE` 指向的 URL 有没有配；没摄像头时用 `DDCJ_AI_SELFTEST=1` 自证推理链路（§4.4） |
+| AI 一直不出结果 | 先看 `DDCJ_AI_JOBS` 对应任务源（未设则回退 `DDCJ_AI_SOURCE`）指向的 URL/设备有没有配；没摄像头时用 `DDCJ_AI_SELFTEST=1` 自证推理链路（§4.4） |
 
 ---
 
