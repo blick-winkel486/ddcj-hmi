@@ -177,7 +177,9 @@ public:
     // 让 AppCore 也能推一条顶部提示（导出审计文件这类不在本类职责内的动作要用）
     void notify(const QString& text, bool ok) { feedback(text, ok); }
     // 参数设置页"保存"：批量写配置区寄存器（0x06 逐项），记一条"参数"类审计
-    Q_INVOKABLE void applyParamBatch(const QVariantList& items);
+    // 返回值（审计修复 A2）：>0 = 真正入队的帧数；0 = 一帧未入队（校验/白名单/控制不可用/被锁）；
+    // -1 = 零帧但全部项与主板当前值一致（无需变更，非失败）。调用方据此决定是否报成功。
+    Q_INVOKABLE int applyParamBatch(const QVariantList& items);
 
 public slots:
     void tick();                       // Mock: 定时刷新模拟数据（Modbus 模式下不造数）

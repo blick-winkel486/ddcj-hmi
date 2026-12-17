@@ -118,6 +118,13 @@ public:
         m_dirtyDraftFn   = std::move(dirtyDraft);
         m_pendingBatchFn = std::move(pendingBatch);
     }
+    // ★ 审计修复 A2：参数批次同步派发并拿回实际入队帧数。
+    //   返回值：>0 入队帧数；0 零帧（校验/白名单/控制不可用/被锁）；-1 全部未变。
+    //   未注入时退回 emit settingWriteBatch（旧行为）。
+    void attachSettingDispatch(std::function<int(const QVariantList&)> fn)
+    {
+        m_settingDispatchFn = std::move(fn);
+    }
     // ★ K06：批次到终态时由 AppCore 通知 —— 失败批次要**强制**刷新，
     //   不能因为 draft 还脏就把主板真实值挡在外面（那正是假值的来源）。
     void noteBatchSettled(bool failed);
@@ -319,6 +326,7 @@ private:
     //   返回 true 表示"有编辑中的草稿" / "有在途参数批次"。
     std::function<bool()> m_dirtyDraftFn;
     std::function<bool()> m_pendingBatchFn;
+    std::function<int(const QVariantList&)> m_settingDispatchFn;
     // ★ K06：批次失败后的强制刷新位（用掉即清）。
     bool m_forceSettingsRefresh = false;
     // ★ 2026-12-09 / 审计 G-103：环境卡是否已发过首轮。

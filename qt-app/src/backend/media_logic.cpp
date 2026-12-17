@@ -31,7 +31,11 @@ double sumTypeMB(const QVariantList& files, const QString& type)
     for (const QVariant& v : files) {
         const QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("type")).toString() != type) continue;
-        mb += sizeMb(m.value(QStringLiteral("size")).toString());
+        // ★ 审计修复 C4：与 applyQuota 的实际扣减口径统一，均走 sizeMbChecked；
+        //   坏尺寸串显式按 0 计（不遮蔽成"占空间/不占空间"的隐式转换）。
+        double one = 0.0;
+        if (sizeMbChecked(m.value(QStringLiteral("size")).toString(), &one))
+            mb += one;
     }
     return mb;
 }
@@ -46,7 +50,11 @@ QVector<int> planTrimIndices(const QVariantList& files, const QString& type,
         const QVariantMap m = files.at(i).toMap();
         if (m.value(QStringLiteral("type")).toString() != type) continue;
         idx.append(i);
-        mb += sizeMb(m.value(QStringLiteral("size")).toString());
+        // ★ 审计修复 C4：与 applyQuota 同用 sizeMbChecked；解析失败的条目不参与
+        //   容量累计（与 applyQuota 不扣减一致），仅按数量配额参与计划。
+        double one = 0.0;
+        if (sizeMbChecked(m.value(QStringLiteral("size")).toString(), &one))
+            mb += one;
     }
     int n = idx.size();
     QVector<int> plan;
@@ -55,7 +63,9 @@ QVector<int> planTrimIndices(const QVariantList& files, const QString& type,
         if (n <= maxCount && mb <= maxMB) break;
         const int at = idx.at(k);
         plan.append(at);
-        mb -= sizeMb(files.at(at).toMap().value(QStringLiteral("size")).toString());
+        double one = 0.0;
+        if (sizeMbChecked(files.at(at).toMap().value(QStringLiteral("size")).toString(), &one))
+            mb -= one;
         --n;
     }
     return plan;

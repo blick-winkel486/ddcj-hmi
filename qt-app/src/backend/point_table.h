@@ -223,6 +223,10 @@ inline ParamItemError validateParamItem(const QVariantMap& m, bool allowSkip = f
     if (!valOk || val < 0 || val > 0xFFFF) return ParamItemError::BadValue;
     const QString skip = m.value(QStringLiteral("skip")).toString();
     if (!skip.isEmpty()) return allowSkip ? ParamItemError::None : ParamItemError::Skipped;
+    // ★ 审计修复 A2：参数批量只接受真正可写的寄存器。
+    //   模块地址（0x0000）在 kSettingRegs 里只是只读元数据，不在写白名单内；
+    //   以前校验只看元数据表 → 放行，组帧下发后才被 doWrite 白名单拦下。
+    if (!isWritableRegister(addr)) return ParamItemError::BadAddress;
 
     for (const auto& r : kSettingRegs) {
         if (r.reg != addr) continue;

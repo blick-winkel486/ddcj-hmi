@@ -65,6 +65,11 @@ public:
 
     // 当前取帧来源的人话描述（界面直接显示，方便现场判断"是不是在用摄像头"）
     static QString sourceDescription();
+    // 指定来源的人话描述（面板显示/日志按任务源区分用）。
+    static QString sourceDescriptionFor(const QString& source);
+    // ★ 审计修复 A3：按 DDCJ_AI_JOBS（缺省 DDCJ_AI_SOURCE）解析任务实际源。
+    //   人脸/安全帽/legacy 取帧入口统一走它，不再各自直读 DDCJ_AI_SOURCE。
+    static QString sourceForJob(ai_cfg::AiJob job);
     // M22：启动/自检用配置冲突说明；空串表示没有已识别的设备冲突。
     static QString configurationIssue();
     // 编译期是否带 RKNN（板上为 true；本机 WSL 没有 aarch64 runtime）

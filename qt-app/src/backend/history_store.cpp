@@ -12,6 +12,8 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
+#include <QMap>
+#include <QStringList>
 #include <QFile>
 #include <QFileInfo>
 #include <QSqlDatabase>
@@ -19,6 +21,11 @@
 #include <QSqlQuery>
 #include <QStandardPaths>
 #include <QTextStream>
+#ifdef Q_OS_WIN
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace {
 // ★ G-138（2026-12-10）：schema 版本。v1 = 当前结构（raw/minute/day/month +
@@ -233,6 +240,10 @@ bool HistoryStore::open(const QString& path) {
     } else {
         qInfo() << "[历史库] 已打开:" << p;
     }
+    // ★ 审计修复 B3：断电/进程停止跨日、跨月时不会有人调用 rollupDay/rollupMonth，
+    //   minute 表里有数据但 day/month 永远缺。启动时对照 minute 补算缺失的日/月聚合，
+    //   失败记入重试集，下一分钟边界继续重试。
+    catchUpAggregates();
     return true;
 }
 
@@ -249,10 +260,21 @@ void HistoryStore::sample(int pointId, double temp) {
         m_acc.clear();
         m_lastMinute = curMin;
         const QString day = QDateTime::fromSecsSinceEpoch(curMin * 60).date().toString("yyyy-MM-dd");
-        if (day != m_lastDay) { if (!m_lastDay.isEmpty()) rollupDay(); m_lastDay = day; }
-        const QString mo = day.left(7);
-        if (mo != m_lastMonth) { if (!m_lastMonth.isEmpty()) rollupMonth(); m_lastMonth = mo; }
-        if ((curMin % 60) == 0) prune();    // 每小时清理一次过期数据
+        if (day != m_lastDay) {
+            // ★ 审计修复 B3：失败不再静默放弃 —— 记入重试集，下一分钟边界继续重试。
+            if (!m_lastDay.isEmpty() && !rollupDay(m_lastDay)) m_retryDays.insert(m_lastDay);
+            m_lastDay = day;
+            if (!m_lastMonth.isEmpty() && !rollupMonth(m_lastMonth))
+                m_retryMonths.insert(m_lastMonth);
+            m_lastMonth = day.left(7);
+        }
+        // ★ 审计修复 C3：首轮或距上次清理满 1 小时即清理，不依赖整点那一分钟恰好有样本。
+        if (m_lastPruneSec == 0 || ts - m_lastPruneSec >= 3600) {
+            prune();
+            m_lastPruneSec = ts;
+        }
+        // ★ 审计修复 B3：每分钟边界重试之前失败的日/月聚合。
+        if (!m_retryDays.isEmpty() || !m_retryMonths.isEmpty()) retryFailedAggregates();
     }
 
     // ★ 2026-12-09 G-024：1Hz 样本只在内存里按分钟聚合（min/max/sum/count），
@@ -463,78 +485,156 @@ void HistoryStore::moveAccToRetry()
     m_acc.clear();
 }
 
-void HistoryStore::rollupDay() {
+bool HistoryStore::rollupDay(const QString& day) {
     QSqlDatabase db = QSqlDatabase::database("ddcj_hist");
-    const QDate d = QDate::fromString(m_lastDay, "yyyy-MM-dd");
-    if (!d.isValid()) return;
+    if (!db.isOpen()) return false;
+    const QDate d = QDate::fromString(day, "yyyy-MM-dd");
+    if (!d.isValid()) return false;
     const qint64 t0 = QDateTime(d, QTime(0, 0)).toSecsSinceEpoch();
     const qint64 t1 = t0 + 86400;
     QSqlQuery q(db);
     q.prepare("SELECT point, MAX(tmax), MIN(tmin), AVG(tavg), SUM(n) FROM minute"
               " WHERE m>=? AND m<? GROUP BY point");
     q.addBindValue(qlonglong(t0 / 60)); q.addBindValue(qlonglong(t1 / 60));
-    if (!q.exec()) return;
+    if (!q.exec()) {
+        qWarning() << "[历史库] 日聚合查询失败:" << day << q.lastError().text();
+        return false;
+    }
     QSqlQuery ins(db);
     ins.prepare("INSERT OR REPLACE INTO day(d,point,tmax,tmin,tavg,n) VALUES(?,?,?,?,?,?)");
-    // ★ K37：日聚合原来既没有事务、也不看每一条 exec 的结果 —— 中途失败
-    //   （磁盘满/写保护）会留下"半天新半天旧"的日表，日志还照样报"日聚合完成"。
-    //   现在包事务 + 任一条失败即整体回滚并保留 minute 表（下一轮可重算）。
+    // ★ K37：日聚合包事务 + 任一条失败即整体回滚并保留 minute 表（下一轮可重算）。
     const bool dtx = db.transaction();
     bool dok = true;
+    int rows = 0;
     while (q.next()) {
-        ins.addBindValue(m_lastDay); ins.addBindValue(q.value(0).toInt());
+        ins.addBindValue(day); ins.addBindValue(q.value(0).toInt());
         ins.addBindValue(q.value(1).toDouble()); ins.addBindValue(q.value(2).toDouble());
         ins.addBindValue(q.value(3).toDouble()); ins.addBindValue(q.value(4).toInt());
         if (!ins.exec()) { dok = false; break; }
+        ++rows;
     }
     if (dtx) {
         if (dok && db.commit()) {
-            qInfo() << "[历史库] 日聚合完成:" << m_lastDay;
-        } else {
-            db.rollback();
-            qWarning() << "[历史库] 日聚合失败，已回滚（minute 表保留，下一轮可重算）:"
-                       << (dok ? db.lastError().text() : ins.lastError().text());
+            if (rows > 0) qInfo() << "[历史库] 日聚合完成:" << day << rows << "个测点";
+            return true;
         }
-    } else if (dok) {
-        qInfo() << "[历史库] 日聚合完成（无事务，逐条 autocommit）:" << m_lastDay;
-    } else {
-        qWarning() << "[历史库] 日聚合中途失败（无事务，已写部分无法回滚）:"
-                   << ins.lastError().text();
+        db.rollback();
+        qWarning() << "[历史库] 日聚合失败，已回滚（minute 表保留，下一轮可重算）:" << day
+                   << (dok ? db.lastError().text() : ins.lastError().text());
+        return false;
     }
+    if (dok) {
+        if (rows > 0) qInfo() << "[历史库] 日聚合完成（无事务，逐条 autocommit）:" << day;
+        return true;
+    }
+    qWarning() << "[历史库] 日聚合中途失败（无事务，已写部分无法回滚）:" << day
+               << ins.lastError().text();
+    return false;
 }
 
-void HistoryStore::rollupMonth() {
+bool HistoryStore::rollupMonth(const QString& mo) {
     QSqlDatabase db = QSqlDatabase::database("ddcj_hist");
+    if (!db.isOpen()) return false;
     QSqlQuery q(db);
     q.prepare("SELECT point, MAX(tmax), MIN(tmin), AVG(tavg), SUM(n) FROM day"
               " WHERE d LIKE ? GROUP BY point");
-    q.addBindValue(m_lastMonth + "%");
-    if (!q.exec()) return;
+    q.addBindValue(mo + "%");
+    if (!q.exec()) {
+        qWarning() << "[历史库] 月聚合查询失败:" << mo << q.lastError().text();
+        return false;
+    }
     QSqlQuery ins(db);
     ins.prepare("INSERT OR REPLACE INTO month(mo,point,tmax,tmin,tavg,n) VALUES(?,?,?,?,?,?)");
     // ★ K37：月聚合同样包事务并检查每条 exec。
     const bool mtx = db.transaction();
     bool mok = true;
+    int rows = 0;
     while (q.next()) {
-        ins.addBindValue(m_lastMonth); ins.addBindValue(q.value(0).toInt());
+        ins.addBindValue(mo); ins.addBindValue(q.value(0).toInt());
         ins.addBindValue(q.value(1).toDouble()); ins.addBindValue(q.value(2).toDouble());
         ins.addBindValue(q.value(3).toDouble()); ins.addBindValue(q.value(4).toInt());
         if (!ins.exec()) { mok = false; break; }
+        ++rows;
     }
     if (mtx) {
         if (mok && db.commit()) {
-            qInfo() << "[历史库] 月聚合完成:" << m_lastMonth;
-        } else {
-            db.rollback();
-            qWarning() << "[历史库] 月聚合失败，已回滚（day 表保留，下一轮可重算）:"
-                       << (mok ? db.lastError().text() : ins.lastError().text());
+            if (rows > 0) qInfo() << "[历史库] 月聚合完成:" << mo << rows << "个测点";
+            return true;
         }
-    } else if (mok) {
-        qInfo() << "[历史库] 月聚合完成（无事务，逐条 autocommit）:" << m_lastMonth;
-    } else {
-        qWarning() << "[历史库] 月聚合中途失败（无事务，已写部分无法回滚）:"
-                   << ins.lastError().text();
+        db.rollback();
+        qWarning() << "[历史库] 月聚合失败，已回滚（day 表保留，下一轮可重算）:" << mo
+                   << (mok ? db.lastError().text() : ins.lastError().text());
+        return false;
     }
+    if (mok) {
+        if (rows > 0) qInfo() << "[历史库] 月聚合完成（无事务，逐条 autocommit）:" << mo;
+        return true;
+    }
+    qWarning() << "[历史库] 月聚合中途失败（无事务，已写部分无法回滚）:" << mo
+               << ins.lastError().text();
+    return false;
+}
+
+// ★ 审计修复 B3：启动补算 —— minute 保留期内有数据的日期/月份若 day/month 缺行，
+//   逐项重算（幂等 INSERT OR REPLACE）；失败放进重试集。
+void HistoryStore::catchUpAggregates()
+{
+    QSqlDatabase db = QSqlDatabase::database("ddcj_hist");
+    if (!db.isOpen()) return;
+
+    // 只补 minute 保留窗口内的数据（90 天），避免查询被历史大表拖慢。
+    const qint64 sinceMin = QDateTime::currentSecsSinceEpoch() / 60 - 90 * 1440;
+    QSqlQuery qd(db);
+    qd.prepare("SELECT DISTINCT date(m*60,'unixepoch','localtime') FROM minute"
+               " WHERE m>=? ORDER BY 1");
+    qd.addBindValue(qlonglong(sinceMin));
+    if (qd.exec()) {
+        QSet<QString> haveDays;
+        QSqlQuery qh(db);
+        if (qh.exec("SELECT DISTINCT d FROM day")) {
+            while (qh.next()) haveDays.insert(qh.value(0).toString());
+        }
+        while (qd.next()) {
+            const QString day = qd.value(0).toString();
+            if (day.isEmpty() || haveDays.contains(day)) continue;
+            if (!rollupDay(day)) m_retryDays.insert(day);
+        }
+    } else {
+        qWarning() << "[历史库] 启动补算查询失败(day):" << qd.lastError().text();
+    }
+
+    // 月聚合：以 day 表中已有且 month 缺失的月份为准；day 表已在上面补齐。
+    QSqlQuery qm(db);
+    qm.prepare("SELECT DISTINCT substr(d,1,7) FROM day WHERE d>=? ORDER BY 1");
+    qm.addBindValue(QDateTime::fromSecsSinceEpoch(sinceMin * 60).date().toString("yyyy-MM-dd"));
+    if (qm.exec()) {
+        QSet<QString> haveMonths;
+        QSqlQuery qh(db);
+        if (qh.exec("SELECT DISTINCT mo FROM month")) {
+            while (qh.next()) haveMonths.insert(qh.value(0).toString());
+        }
+        while (qm.next()) {
+            const QString mo = qm.value(0).toString();
+            if (mo.isEmpty() || haveMonths.contains(mo)) continue;
+            if (!rollupMonth(mo)) m_retryMonths.insert(mo);
+        }
+    } else {
+        qWarning() << "[历史库] 启动补算查询失败(month):" << qm.lastError().text();
+    }
+}
+
+void HistoryStore::retryFailedAggregates()
+{
+    // QSet 迭代期间不改原集合：收集成功项后统一删除。
+    QVector<QString> doneDays;
+    for (const QString& day : m_retryDays)
+        if (rollupDay(day)) doneDays.append(day);
+    for (const QString& day : doneDays) m_retryDays.remove(day);
+
+    QVector<QString> doneMonths;
+    for (const QString& mo : m_retryMonths)
+        if (rollupMonth(mo)) doneMonths.append(mo);
+    for (const QString& mo : doneMonths) m_retryMonths.remove(mo);
 }
 
 void HistoryStore::prune() {
@@ -556,60 +656,76 @@ void HistoryStore::prune() {
 QVariantList HistoryStore::daily(int pointId, int days) {
     QVariantList out;
     if (!m_ready) return out;
+    // ★ 审计修复 B3：原来只有 day 表整表为空才兜底；断电跨天（或日聚合失败）时
+    //   day 表既有旧行又缺新行，界面只显示旧日期、当天永久缺失。
+    //   现在按 label 合并：day 表已有日期优先，缺失日期由 minute 现聚合补齐。
+    const QString key = QStringLiteral("D%1_%2").arg(pointId).arg(days);
+    auto cached = m_seriesCache.constFind(key);
+    if (cached != m_seriesCache.constEnd()) return cached.value();
+
+    QMap<QString, QVariantMap> merged;
     QSqlQuery q(QSqlDatabase::database("ddcj_hist"));
     q.prepare("SELECT d,tmax,tmin,tavg FROM day WHERE point=? ORDER BY d DESC LIMIT ?");
     q.addBindValue(pointId); q.addBindValue(days);
     if (q.exec()) while (q.next())
-        out.prepend(QVariantMap{{"label", q.value(0).toString().mid(5)},
-                                {"max", q.value(1).toDouble()},
-                                {"min", q.value(2).toDouble()},
-                                {"avg", q.value(3).toDouble()}});
-    if (out.isEmpty()) {   // day 表还没攒出来 → 直接由 minute 按天聚合兜底
-        // ★ 2026-12-09：同一分钟内重复调用（Trend 一次拉 3 个测点、来回切页）
-        //   不该每次重扫 minute 表。缓存到下一分钟 rollup 时清空。
-        const QString key = QStringLiteral("D%1_%2").arg(pointId).arg(days);
-        auto it = m_seriesCache.constFind(key);
-        if (it != m_seriesCache.constEnd()) return it.value();
+        merged.insert(q.value(0).toString().mid(5),
+                      QVariantMap{{"label", q.value(0).toString().mid(5)},
+                                  {"max", q.value(1).toDouble()},
+                                  {"min", q.value(2).toDouble()},
+                                  {"avg", q.value(3).toDouble()}});
 
-        // 只扫最近 N 天，别把 minute 保留的 90 天全扫一遍（结合 point 索引更快）
-        // ★ 2026-12-09 / G-009：SQL 与后台导出共用 minuteDailyBuckets()，两处不再各写一份
-        out = minuteDailyBuckets(QSqlDatabase::database("ddcj_hist"), pointId, days);
-        m_seriesCache.insert(key, out);
+    const QVariantList fb = minuteDailyBuckets(QSqlDatabase::database("ddcj_hist"), pointId, days);
+    for (const QVariant& v : fb) {
+        const QVariantMap m = v.toMap();
+        const QString label = m["label"].toString();
+        if (!merged.contains(label)) merged.insert(label, m);
     }
+    // 只保留最近 days 个桶（合并后补齐项可能使数量略超）
+    QStringList keys = merged.keys();
+    while (keys.size() > days) keys.removeFirst();
+    for (const QString& k : keys) out.append(merged.value(k));
+    m_seriesCache.insert(key, out);
     return out;
 }
 
 QVariantList HistoryStore::monthly(int pointId, int months) {
     QVariantList out;
     if (!m_ready) return out;
+    // ★ 审计修复 B3：与 daily 同理，month 表有旧行时也要用 minute 补齐缺失月份。
+    const QString key = QStringLiteral("M%1_%2").arg(pointId).arg(months);
+    auto cached = m_seriesCache.constFind(key);
+    if (cached != m_seriesCache.constEnd()) return cached.value();
+
+    QMap<QString, QVariantMap> merged;
     QSqlQuery q(QSqlDatabase::database("ddcj_hist"));
     q.prepare("SELECT mo,tmax,tmin,tavg FROM month WHERE point=? ORDER BY mo DESC LIMIT ?");
     q.addBindValue(pointId); q.addBindValue(months);
     if (q.exec()) while (q.next())
-        out.prepend(QVariantMap{{"label", q.value(0).toString().mid(2)},
-                                {"max", q.value(1).toDouble()},
-                                {"min", q.value(2).toDouble()},
-                                {"avg", q.value(3).toDouble()}});
-    if (out.isEmpty()) {
-        // 与 daily 同理：month 表还没攒出来时由 minute 聚合兜底，结果缓存到下一分钟。
-        const QString key = QStringLiteral("M%1_%2").arg(pointId).arg(months);
-        auto it = m_seriesCache.constFind(key);
-        if (it != m_seriesCache.constEnd()) return it.value();
+        merged.insert(q.value(0).toString().mid(2),
+                      QVariantMap{{"label", q.value(0).toString().mid(2)},
+                                  {"max", q.value(1).toDouble()},
+                                  {"min", q.value(2).toDouble()},
+                                  {"avg", q.value(3).toDouble()}});
 
-        const qint64 curMin   = QDateTime::currentSecsSinceEpoch() / 60;
-        const qint64 sinceMin = curMin - qint64(months) * 31 * 1440;   // 按 31 天/月留余量
-        QSqlQuery q2(QSqlDatabase::database("ddcj_hist"));
-        q2.prepare("SELECT strftime('%Y-%m', m*60,'unixepoch','localtime'),"
-                   " MAX(tmax), MIN(tmin), AVG(tavg) FROM minute WHERE point=? AND m>=?"
-                   " GROUP BY 1 ORDER BY 1 DESC LIMIT ?");
-        q2.addBindValue(pointId); q2.addBindValue(sinceMin); q2.addBindValue(months);
-        if (q2.exec()) while (q2.next())
-            out.prepend(QVariantMap{{"label", q2.value(0).toString().mid(2)},
-                                    {"max", q2.value(1).toDouble()},
-                                    {"min", q2.value(2).toDouble()},
-                                    {"avg", q2.value(3).toDouble()}});
-        m_seriesCache.insert(key, out);
+    const qint64 curMin   = QDateTime::currentSecsSinceEpoch() / 60;
+    const qint64 sinceMin = curMin - qint64(months) * 31 * 1440;   // 按 31 天/月留余量
+    QSqlQuery q2(QSqlDatabase::database("ddcj_hist"));
+    q2.prepare("SELECT strftime('%Y-%m', m*60,'unixepoch','localtime'),"
+               " MAX(tmax), MIN(tmin), AVG(tavg) FROM minute WHERE point=? AND m>=?"
+               " GROUP BY 1 ORDER BY 1 DESC LIMIT ?");
+    q2.addBindValue(pointId); q2.addBindValue(sinceMin); q2.addBindValue(months);
+    if (q2.exec()) while (q2.next()) {
+        const QString label = q2.value(0).toString().mid(2);
+        if (!merged.contains(label))
+            merged.insert(label, QVariantMap{{"label", label},
+                                             {"max", q2.value(1).toDouble()},
+                                             {"min", q2.value(2).toDouble()},
+                                             {"avg", q2.value(3).toDouble()}});
     }
+    QStringList keys = merged.keys();
+    while (keys.size() > months) keys.removeFirst();
+    for (const QString& k : keys) out.append(merged.value(k));
+    m_seriesCache.insert(key, out);
     return out;
 }
 
@@ -649,7 +765,23 @@ QString HistoryStore::writeHistoryCsv(const QVariantList& rows, int pointId, int
            << "," << QString::number(m["min"].toDouble(), 'f', 1)
            << "," << QString::number(m["avg"].toDouble(), 'f', 1) << "\n";
     }
+    // ★ 审计修复 C2：不再忽略写入/关闭错误并补 fsync —— 原实现 QTextStream 写失败
+    //   （磁盘满/只读）仍照常返回路径，断电时页缓存里的表也可能没落盘。
+    ts.flush();
+    const bool streamOk = (ts.status() == QTextStream::Ok);
+    const bool flushOk = f.flush();
+#ifdef Q_OS_WIN
+    const bool syncOk = flushOk && (::_commit(f.handle()) == 0);
+#else
+    const bool syncOk = flushOk && (::fsync(f.handle()) == 0);
+#endif
     f.close();
+    if (!streamOk || !syncOk) {
+        qWarning() << "[历史库] 温度 CSV 落盘失败:" << full
+                   << (streamOk ? QStringLiteral("fsync 失败") : QStringLiteral("写入失败"));
+        QFile::remove(full);
+        return QString();
+    }
     return full;
 }
 

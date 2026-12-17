@@ -258,13 +258,22 @@ QString AiVision::configurationIssue()
                                             qEnvironmentVariable("DDCJ_IPC2_URL"));
 }
 
-QString AiVision::sourceDescription()
+QString AiVision::sourceDescriptionFor(const QString& source)
 {
-    const QString src = aiframe::canonicalAiSource(qEnvironmentVariable("DDCJ_AI_SOURCE"));
+    const QString src = aiframe::canonicalAiSource(source);
     if (src.startsWith(QLatin1String("/dev/video")))
         return QStringLiteral("板载摄像头");
     if (aiframe::isLocalImagePath(src))
         return QStringLiteral("本地图片");
+    if (aiframe::isRtspSource(src)) {
+        // 解析后的实际源是 RTSP URL：能对上配置的主码流地址时仍给出通道名，
+        // 否则叫"网络摄像头"，不能一律误标成通道1。
+        const QString u1 = qEnvironmentVariable("DDCJ_IPC1_URL").trimmed();
+        const QString u2 = qEnvironmentVariable("DDCJ_IPC2_URL").trimmed();
+        if (!u1.isEmpty() && src == u1) return QStringLiteral("通道1 摄像头");
+        if (!u2.isEmpty() && src == u2) return QStringLiteral("通道2 摄像头");
+        return QStringLiteral("网络摄像头");
+    }
     const QString url = aiframe::ipcUrlForSource(src);
     if (!url.isEmpty()) {
         const QString ch = (src.toLower() == QLatin1String("ipc2")) ? QStringLiteral("通道2")
@@ -272,6 +281,12 @@ QString AiVision::sourceDescription()
         return QStringLiteral("%1 摄像头").arg(ch);
     }
     return QString();
+}
+
+QString AiVision::sourceDescription()
+{
+    // ★ 审计修复 A3：以人脸任务的解析源为准（标题/日志不再固定读 DDCJ_AI_SOURCE）。
+    return sourceDescriptionFor(AiVision::sourceForJob(ai_cfg::AiJob::Face));
 }
 
 bool AiVision::rknnBuilt()

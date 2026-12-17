@@ -21,6 +21,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include "ai_source.h"   // canonicalAiSource（任务源规范化）
+
 namespace ai_cfg {
 
 enum class AiJob { Face = 0, Helmet = 1, CabinetCh1 = 2, CabinetCh2 = 3 };
@@ -228,6 +230,38 @@ inline QVector<JobSpec> parseJobs(const QHash<QString, QString>& env, QStringLis
         }
     }
     return out;
+}
+
+// ★ 审计修复 A3：任务源解析的唯一纯逻辑入口（人脸/安全帽/柜内都用它）。
+//   输入与 parseJobs 相同的环境表；返回：
+//     · /dev/videoX、本地图片、显式 rtsp:// → 原样（canonical）
+//     · ipc1/ipc2 → 对应 DDCJ_IPCn_URL（柜内任务带 :sub 时优先 DDCJ_IPCn_SUB_URL，
+//       缺省按 substreamUrl 推导，推不出回退主码流）
+//     · 未配置任务且 DDCJ_AI_SOURCE 为空 → 规范化成 ipc1（再取 DDCJ_IPC1_URL）
+//   以前人脸门控/预热/授权取帧各自直接读 DDCJ_AI_SOURCE，按目标拓扑配置
+//   DDCJ_AI_JOBS 后就会被架空（face=/dev/video0 也不生效）。
+inline QString resolvedJobSource(const QHash<QString, QString>& env, AiJob job)
+{
+    QStringList problems;
+    const QVector<JobSpec> jobs = parseJobs(env, &problems);
+    for (const JobSpec& j : jobs) {
+        if (j.job != job) continue;
+        const QString canon = aiframe::canonicalAiSource(j.source);
+        if (canon == QLatin1String("ipc1") || canon == QLatin1String("ipc2")) {
+            const QString idx = canon.right(1);
+            const QString mainUrl =
+                env.value(QStringLiteral("DDCJ_IPC%1_URL").arg(idx)).trimmed();
+            if (j.sub) {
+                QString subUrl =
+                    env.value(QStringLiteral("DDCJ_IPC%1_SUB_URL").arg(idx)).trimmed();
+                if (subUrl.isEmpty()) subUrl = substreamUrl(mainUrl);
+                if (!subUrl.isEmpty()) return subUrl;
+            }
+            return mainUrl;
+        }
+        return canon;
+    }
+    return QString();
 }
 
 // 柜内任务的通道别名（"ipc1"/"ipc2"）；显式 rtsp:// 时返回空

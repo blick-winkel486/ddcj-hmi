@@ -318,6 +318,27 @@ private slots:
         QCOMPARE(l.totalWords, 161);
     }
 
+    // ★ 审计修复 B1：countIndex=-1（未提供条数字段）按结构上限全解，不能除成 0 条
+    void jsonCountIndexMinusOne()
+    {
+        const QByteArray json = QByteArray(
+            "{\"source\":\"测试\",\"recordWords\":8,\"countIndex\":-1,"
+            "\"fields\":[{\"name\":\"温度\",\"type\":\"u16\",\"word\":0}]}");
+        QString err;
+        const Evt::Layout l = Evt::fromJson(json, Evt::builtinAlarm(), &err);
+        QVERIFY2(l.valid, qPrintable(err));
+        QCOMPARE(l.countIndex, -1);
+        QCOMPARE(l.maxRecords, 20);              // min(20, 161/8)
+
+        QVector<quint16> raw(161, 0);
+        raw[0] = 250;                            // 第一条温度 = 25.0? 仅用来证明解出非零条
+        const QVariantMap m = Evt::decodeBlock(l, raw);
+        QVERIFY(m.value(QStringLiteral("ok")).toBool());
+        QVERIFY(!m.value(QStringLiteral("countKnown")).toBool());
+        QCOMPARE(m.value(QStringLiteral("count")).toInt(), 20);
+        QCOMPARE(m.value(QStringLiteral("records")).toList().size(), 20);
+    }
+
     // ---------------- 字段类型 ----------------
     void fieldKinds_data()
     {
@@ -1055,21 +1076,30 @@ private slots:
         QCOMPARE(d29.value(QStringLiteral("avg")).toDouble(), 29.0);
     }
 
-    // day 表一旦有值就以它为准，不再看 minute 兜底。
-    // 两表都有数据只出现在聚合链路断裂时，但"以谁为准"必须钉死，
-    // 否则界面会在两套数字之间随聚合进度跳变。
+    // day 表已有日期以 day 为准；缺失日期由 minute 兜底补齐（★ 审计修复 B3：
+    // 原来整表非空就不兜底，断电跨天缺天；两表同日期时仍以 day 为准不跳数）。
     void histDailyPrefersDayTable()
     {
         HistoryStore *h = histStore();
         QVERIFY(h && h->ready());
-        QVERIFY(insertDay(1, QStringLiteral("2026-10-27"), 50.0, 30.0, 40.0, 1440));
-        QVERIFY(insertMinute(1, QDateTime(QDate(2026, 10, 28), QTime(12, 0)),
+        const QDate today = QDate::currentDate();
+        const QDate dDay = today.addDays(-2);
+        const QDate dMin = today.addDays(-1);
+        // 独立 pointId=4 规避 histStore() 不清 m_seriesCache 的已知夹具限制
+        QVERIFY(insertDay(4, dDay.toString(QStringLiteral("yyyy-MM-dd")), 50.0, 30.0, 40.0, 1440));
+        QVERIFY(insertMinute(4, QDateTime(dMin, QTime(12, 0)),
                              44.0, 36.0, 40.0, 60));
-        const QVariantList rows = h->daily(1, 7);
-        QCOMPARE(rows.size(), 1);                               // minute 那条不能被兜底带进来
+        // 同一天 minute 也有一条：day 表已有该日期时以 day 为准
+        QVERIFY(insertMinute(4, QDateTime(dDay, QTime(12, 0)),
+                             99.0, 99.0, 99.0, 60));
+        const QVariantList rows = h->daily(4, 7);
+        QCOMPARE(rows.size(), 2);                               // day 行 + minute 补齐的缺失日
         QCOMPARE(rows.at(0).toMap().value(QStringLiteral("label")).toString(),
-                 QStringLiteral("10-27"));
-        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("max")).toDouble(), 50.0);
+                 dDay.toString(QStringLiteral("MM-dd")));
+        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("max")).toDouble(), 50.0);   // day 优先
+        QCOMPARE(rows.at(1).toMap().value(QStringLiteral("label")).toString(),
+                 dMin.toString(QStringLiteral("MM-dd")));
+        QCOMPARE(rows.at(1).toMap().value(QStringLiteral("max")).toDouble(), 44.0);
     }
 
     // 跨月边界：09-30 23:59 与 10-01 00:01 必须分成两个月（同跨日问题的月版）
@@ -1091,6 +1121,55 @@ private slots:
                  oct.date().toString(QStringLiteral("yy-MM")));
         QCOMPARE(rows.at(0).toMap().value(QStringLiteral("avg")).toDouble(), 41.0);
         QCOMPARE(rows.at(1).toMap().value(QStringLiteral("min")).toDouble(), 36.0);
+    }
+
+    // ★ 审计修复 B3：断电跨日后启动补算 —— minute 有两天数据但 day/month 缺行，
+    //   catchUpAggregates() 必须把缺失的日聚合与月聚合一并补齐。
+    void histBackfillsMissingDayAndMonth()
+    {
+        HistoryStore *h = histStore();
+        QVERIFY(h && h->ready());
+        const QDate today = QDate::currentDate();
+        const QDate yday = today.addDays(-1);
+        const QDate dby = today.addDays(-2);
+        QVERIFY(insertMinute(5, QDateTime(dby, QTime(10, 0)), 30.0, 20.0, 25.0, 60));
+        QVERIFY(insertMinute(5, QDateTime(yday, QTime(10, 0)), 44.0, 36.0, 40.0, 60));
+
+        h->catchUpAggregates();
+
+        QSqlQuery q(QSqlDatabase::database(QStringLiteral("ddcj_hist")));
+        QVERIFY(q.exec("SELECT COUNT(*) FROM day WHERE point=5"));
+        QVERIFY(q.next());
+        QCOMPARE(q.value(0).toInt(), 2);
+        QVERIFY(q.exec("SELECT COUNT(*) FROM month WHERE point=5"));
+        QVERIFY(q.next());
+        QVERIFY(q.value(0).toInt() >= 1);   // 跨月时是 2，同月时为 1
+
+        const QVariantList rows = h->daily(5, 7);
+        QCOMPARE(rows.size(), 2);
+        // daily 结果直接来自刚补算出的 day 表（而不是 minute 兜底）
+        QCOMPARE(rows.at(1).toMap().value(QStringLiteral("max")).toDouble(), 44.0);
+    }
+
+    // ★ 审计修复 B3：day 表已有旧日期但缺当天时，daily 必须用 minute 补齐缺失日期，
+    //   不能因为整表非空就只显示旧行。
+    void histDailyMergesMissingDayWhenTableNonEmpty()
+    {
+        HistoryStore *h = histStore();
+        QVERIFY(h && h->ready());
+        const QDate today = QDate::currentDate();
+        const QDate yday = today.addDays(-1);
+        QVERIFY(insertDay(6, yday.toString(QStringLiteral("yyyy-MM-dd")), 50.0, 30.0, 40.0, 1440));
+        QVERIFY(insertMinute(6, QDateTime(today, QTime(0, 1)), 30.0, 28.0, 29.0, 60));
+
+        const QVariantList rows = h->daily(6, 7);
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("label")).toString(),
+                 yday.toString(QStringLiteral("MM-dd")));
+        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("max")).toDouble(), 50.0);
+        QCOMPARE(rows.at(1).toMap().value(QStringLiteral("label")).toString(),
+                 today.toString(QStringLiteral("MM-dd")));
+        QCOMPARE(rows.at(1).toMap().value(QStringLiteral("avg")).toDouble(), 29.0);
     }
 
     // 全新空库：不能凭空长出曲线（Mock 种子被 setSeedDemo(false) 关死的直接验证）
@@ -2958,6 +3037,19 @@ private slots:
         // aaAlarm/tevAlarm 的负下限同属有符号根因，不是 uhfAlarm 特例。
         QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", AA_ALM}, {"val", quint16(qint16(-20))}}})),
                  int(ParamItemError::None));
+
+        // ★ 审计修复 A2：模块地址只读 —— 可展示，但不得通过参数批量校验/组帧。
+        QCOMPARE(int(validateParamItem(QVariantMap{{"addr", MODULE_ADDR}, {"val", 2}})),
+                 int(ParamItemError::BadAddress));
+        QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", MODULE_ADDR}, {"val", 2}}})),
+                 int(ParamItemError::BadAddress));
+        QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", MODULE_ADDR}, {"val", 2}},
+                                         valid.first()})),
+                 int(ParamItemError::BadAddress));
+        // skip 项不下发，仍按原约定放行
+        QCOMPARE(int(validateParamBatch({QVariantMap{{"addr", MODULE_ADDR}, {"val", 2},
+                                                     {"skip", "只读"}}}, /*allowSkip=*/true)),
+                 int(ParamItemError::None));
     }
 
     // ---------------- 第二轮审计 K07 挂牌/禁止合闸三态 ----------------
@@ -3630,6 +3722,87 @@ private slots:
 
         e.insert(QStringLiteral("DDCJ_AI_ROI_CH1"), QStringLiteral("bad"));
         QVERIFY(parseCaptureSpec(e, 1).roi.isNull());
+
+        // ⑦ ★ 审计修复 A3：任务实际源解析（人脸/安全帽/legacy 统一入口）
+        {
+            // 显式 DDCJ_AI_JOBS 下 face=/dev/video0 必须生效，即使 DDCJ_AI_SOURCE=ipc1
+            QHash<QString, QString> je;
+            je.insert(QStringLiteral("DDCJ_AI_SOURCE"), QStringLiteral("ipc1"));
+            je.insert(QStringLiteral("DDCJ_AI_JOBS"),
+                      QStringLiteral("face=/dev/video0,helmet=/dev/video0,"
+                                     "cabinet1=ipc1:sub,cabinet2=ipc2:sub"));
+            je.insert(QStringLiteral("DDCJ_IPC1_URL"),
+                      QStringLiteral("rtsp://h/live_stream=0"));
+            je.insert(QStringLiteral("DDCJ_IPC2_URL"),
+                      QStringLiteral("rtsp://h2/live_stream=0"));
+            QCOMPARE(resolvedJobSource(je, AiJob::Face), QStringLiteral("/dev/video0"));
+            QCOMPARE(resolvedJobSource(je, AiJob::Helmet), QStringLiteral("/dev/video0"));
+            QCOMPARE(resolvedJobSource(je, AiJob::CabinetCh1),
+                     QStringLiteral("rtsp://h/live_stream=1"));
+            QCOMPARE(resolvedJobSource(je, AiJob::CabinetCh2),
+                     QStringLiteral("rtsp://h2/live_stream=1"));
+
+            // 未设置 DDCJ_AI_JOBS（缺省行为）：face/helmet 取 DDCJ_AI_SOURCE；
+            // ipc 别名展开成对应 RTSP 地址。
+            QHash<QString, QString> je2;
+            je2.insert(QStringLiteral("DDCJ_AI_SOURCE"), QStringLiteral("ipc2"));
+            je2.insert(QStringLiteral("DDCJ_IPC2_URL"), QStringLiteral("rtsp://h2/main"));
+            QCOMPARE(resolvedJobSource(je2, AiJob::Face), QStringLiteral("rtsp://h2/main"));
+            QCOMPARE(resolvedJobSource(je2, AiJob::Helmet), QStringLiteral("rtsp://h2/main"));
+
+            // 空源规范化 → ipc1 → 取 DDCJ_IPC1_URL
+            QHash<QString, QString> je3;
+            je3.insert(QStringLiteral("DDCJ_IPC1_URL"), QStringLiteral("rtsp://h1/main"));
+            QCOMPARE(resolvedJobSource(je3, AiJob::Face), QStringLiteral("rtsp://h1/main"));
+        }
+    }
+
+    // ---------------- 审计修复 A3：人脸/安全帽源统一按 Face 任务源 ----------------
+    void aiFaceJobSourceUnified()
+    {
+        const QString srcDir = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                               + QStringLiteral("/../src");
+        auto readCode = [&srcDir](const QString& rel) {
+            QFile f(srcDir + rel);
+            if (!f.open(QIODevice::ReadOnly)) return QByteArray();
+            return f.readAll();
+        };
+        auto strip = [](const QByteArray& func) {
+            QByteArray code;
+            bool inBlock = false, inLine = false;
+            for (int i = 0; i < func.size(); ++i) {
+                const char c = func.at(i);
+                const char n = (i + 1 < func.size()) ? func.at(i + 1) : '\0';
+                if (inBlock) { if (c == '*' && n == '/') { inBlock = false; ++i; } continue; }
+                if (inLine)  { if (c == '\n') { inLine = false; code += c; } continue; }
+                if (c == '/' && n == '*') { inBlock = true; ++i; continue; }
+                if (c == '/' && n == '/') { inLine = true; ++i; continue; }
+                code += c;
+            }
+            return code;
+        };
+
+        const QByteArray inf = strip(readCode(QStringLiteral("/backend/inference_manager.cpp")));
+        const QByteArray face = strip(readCode(QStringLiteral("/backend/face_service.cpp")));
+        const QByteArray fs = strip(readCode(QStringLiteral("/backend/ai_framesource.cpp")));
+        QVERIFY(!inf.isEmpty() && !face.isEmpty() && !fs.isEmpty());
+
+        // ① 门控与实际取帧同用 faceSrc；不再用无参 hasReusableFrame() 或裸环境变量
+        QVERIFY2(inf.contains("hasReusableFrameFor(faceSrc)"), "推理门控未按 Face 任务源判定");
+        QVERIFY2(!inf.contains("AiVision::hasReusableFrame()"), "推理门控仍读无参 hasReusableFrame()");
+        QVERIFY2(!inf.contains("qEnvironmentVariable(\"DDCJ_AI_SOURCE\")"),
+                 "inference_manager 仍直读 DDCJ_AI_SOURCE");
+
+        // ② 人脸授权取帧与预热改用 Face 任务源 API
+        QVERIFY2(face.contains("sourceForJob(ai_cfg::AiJob::Face)"), "人脸取帧未按 Face 任务源");
+        QVERIFY2(!face.contains("qEnvironmentVariable(\"DDCJ_AI_SOURCE\")"),
+                 "face_service 仍直读 DDCJ_AI_SOURCE");
+        QVERIFY2(!face.contains("AiVision::hasReusableFrame()"),
+                 "face_service 仍用无参 hasReusableFrame()");
+
+        // ③ legacy 入口的源也改走 Face 任务源
+        QVERIFY2(fs.contains("AiVision::sourceForJob(ai_cfg::AiJob::Face)"),
+                 "ai_framesource legacy 入口未使用 Face 任务源");
     }
 
     // ---------------- 2026-12-14 柜内异常粗筛（网格差分 + 防抖） ----------------
@@ -4078,6 +4251,12 @@ private slots:
         QVERIFY(qAbs(media_logic::sumTypeMB(files, QStringLiteral("图片")) - 340.0 / 1024.0) < 1e-9);
         QCOMPARE(media_logic::sumTypeMB(files, QStringLiteral("报表")), 0.0);
         QCOMPARE(media_logic::sumTypeMB(QVariantList{}, QStringLiteral("录像")), 0.0);
+        // ★ 审计修复 C4：坏尺寸串与 applyQuota 同口径按 0 计，不污染容量账
+        const QVariantList bad{
+            QVariantMap{{"name","bad.mp4"},{"size","坏尺寸"},{"type","录像"}},
+            QVariantMap{{"name","ok.mp4"},{"size","1 MB"},{"type","录像"}}
+        };
+        QCOMPARE(media_logic::sumTypeMB(bad, QStringLiteral("录像")), 1.0);
     }
 
     void mediaPlanTrim()
@@ -4765,6 +4944,193 @@ private slots:
             at = end;
         }
         QCOMPARE(checked, 2);    // 导出 + 清空，各一处
+    }
+
+    // ---------------- 审计修复 A1：审计导出异步接口对 QML 可见 ----------------
+    // EventAuditCard.qml 直接调 AppCore.auditExportAsync；漏 Q_INVOKABLE 时
+    // QML 引擎直接抛 TypeError，按钮点了没有任何反应。
+    void auditExportAsyncInvokable()
+    {
+        const QString srcDir = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                               + QStringLiteral("/../src");
+        QFile hdr(srcDir + QStringLiteral("/backend/app_core.h"));
+        QVERIFY2(hdr.open(QIODevice::ReadOnly), "无法读取 app_core.h");
+        const QByteArray h = hdr.readAll();
+        const int at = h.indexOf("auditExportAsync(");
+        QVERIFY(at > 0);
+        const int lineStart = h.lastIndexOf('\n', at) + 1;
+        const QByteArray decl = h.mid(lineStart, at - lineStart);
+        QVERIFY2(decl.contains("Q_INVOKABLE"),
+                 "app_core.h 的 auditExportAsync 缺少 Q_INVOKABLE（QML 导出按钮不可用）");
+
+        QFile page(srcDir + QStringLiteral("/qml/pages/EventAuditCard.qml"));
+        QVERIFY2(page.open(QIODevice::ReadOnly), "无法读取 EventAuditCard.qml");
+        QVERIFY2(page.readAll().contains("AppCore.auditExportAsync("),
+                 "EventAuditCard.qml 未调用 auditExportAsync");
+    }
+
+    // ---------------- 审计修复 A2：参数批次早期拒绝也结算；零帧不报成功；模块地址只读 ----------------
+    void paramBatchEarlyRejectSettledAndModuleAddrReadonly()
+    {
+        const QString srcDir = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                               + QStringLiteral("/../src");
+
+        // 去掉注释再判，避免说明文字里的旧词触发误报。
+        auto stripComments = [](const QByteArray& func) {
+            QByteArray code;
+            bool inBlock = false, inLine = false;
+            for (int i = 0; i < func.size(); ++i) {
+                const char c = func.at(i);
+                const char n = (i + 1 < func.size()) ? func.at(i + 1) : '\0';
+                if (inBlock) { if (c == '*' && n == '/') { inBlock = false; ++i; } continue; }
+                if (inLine)  { if (c == '\n') { inLine = false; code += c; } continue; }
+                if (c == '/' && n == '*') { inBlock = true; ++i; continue; }
+                if (c == '/' && n == '/') { inLine = true; ++i; continue; }
+                code += c;
+            }
+            return code;
+        };
+
+        QFile swb(srcDir + QStringLiteral("/backend/switchboard_model.cpp"));
+        QVERIFY2(swb.open(QIODevice::ReadOnly), "无法读取 switchboard_model.cpp");
+        const QByteArray swbAll = swb.readAll();
+
+        // ① doWrite 的 !controlReady 与白名单两个提前拒绝分支都必须走 auditSettle(Blocked)
+        //    并带当前批次号 —— 与事务锁/防连点分支同口径，否则批次不结算、锁挂 30s。
+        const int fn = swbAll.indexOf("bool SwitchBoardModel::doWrite");
+        QVERIFY(fn >= 0);
+        const int nextFn = swbAll.indexOf("\nvoid SwitchBoardModel::", fn + 10);
+        const QByteArray doWrite = stripComments(swbAll.mid(fn, nextFn > fn ? nextFn - fn : -1));
+        const int rc = doWrite.indexOf("if (!controlReady())");
+        const int rw = doWrite.indexOf("if (!isWritableTarget(");
+        const int rl = doWrite.indexOf("if (txnLocked()");
+        QVERIFY(rc >= 0 && rw > rc && rl > rw);
+        const QByteArray ctrlBranch = doWrite.mid(rc, rw - rc);
+        const QByteArray whiteBranch = doWrite.mid(rw, rl - rw);
+        QVERIFY2(ctrlBranch.contains("auditSettle(") && ctrlBranch.contains("bp.batch = m_txn.m_curBatch"),
+                 "controlReady 拒绝分支未构造 Pending 走 auditSettle");
+        QVERIFY2(whiteBranch.contains("auditSettle(") && whiteBranch.contains("bp.batch = m_txn.m_curBatch"),
+                 "白名单拒绝分支未构造 Pending 走 auditSettle");
+
+        // ② applyParamBatch 统计实际入队帧数，零帧不得报成功，且返回入队数给上层。
+        const int pf = swbAll.indexOf("int SwitchBoardModel::applyParamBatch");
+        QVERIFY(pf >= 0);
+        const int pNext = swbAll.indexOf("\n// 语音控制", pf + 10);
+        const QByteArray batch = stripComments(swbAll.mid(pf, pNext > pf ? pNext - pf : -1));
+        QVERIFY2(batch.contains("++enqueued"), "applyParamBatch 未统计实际入队帧数");
+        QVERIFY2(batch.contains("if (enqueued == todo.size())"),
+                 "applyParamBatch 未按入队帧数决定是否报成功");
+        QVERIFY2(batch.contains("return enqueued;"), "applyParamBatch 未返回入队帧数");
+
+        // ③ 模块地址按只读处理：组帧排除 + QML 不再提供编辑入口。
+        QFile subsys(srcDir + QStringLiteral("/backend/subsystem_model.cpp"));
+        QVERIFY2(subsys.open(QIODevice::ReadOnly), "无法读取 subsystem_model.cpp");
+        const QByteArray sub = stripComments(subsys.readAll());
+        const int af = sub.indexOf("ApplyResult SubsystemModel::applySettings()");
+        const int aNext = sub.indexOf("int SubsystemModel::applySettingsForUi()", af + 10);
+        QVERIFY(af >= 0 && aNext > af);
+        const QByteArray apply = sub.mid(af, aNext - af);
+        QVERIFY2(apply.contains("e.reg == PT::MODULE_ADDR"), "applySettings 未排除只读模块地址");
+        QVERIFY2(apply.contains("m_settingDispatchFn"), "applySettings 未按实际入队结果返回");
+
+        QFile core(srcDir + QStringLiteral("/backend/app_core.cpp"));
+        QVERIFY2(core.open(QIODevice::ReadOnly), "无法读取 app_core.cpp");
+        QVERIFY2(core.readAll().contains("attachSettingDispatch("),
+                 "AppCore 未注入同步派发回调（零帧入队无法反馈到 QML）");
+
+        QFile page(srcDir + QStringLiteral("/qml/pages/ParamSettings.qml"));
+        QVERIFY2(page.open(QIODevice::ReadOnly), "无法读取 ParamSettings.qml");
+        const QByteArray qml = page.readAll();
+        QVERIFY2(!qml.contains("commitRange(\"moduleAddr\""),
+                 "ParamSettings.qml 仍允许编辑模块地址");
+        QVERIFY2(qml.contains("只读"), "ParamSettings.qml 未标注模块地址只读");
+    }
+
+    // ---------------- 审计修复 B2：认证身份快照在所有出口清空 ----------------
+    void authSnapshotClearedOnAllExits()
+    {
+        const QString srcDir = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                               + QStringLiteral("/../src");
+        QFile core(srcDir + QStringLiteral("/backend/app_core.cpp"));
+        QVERIFY2(core.open(QIODevice::ReadOnly), "无法读取 app_core.cpp");
+        const QByteArray all = core.readAll();
+
+        const int fn = all.indexOf("void AppCore::executeAuth(");
+        QVERIFY(fn >= 0);
+        const int next = all.indexOf("\nvoid AppCore::", fn + 10);
+        const QByteArray exec = all.mid(fn, next > fn ? next - fn : -1);
+        // 进入即清旧快照 + RAII 守卫兜住所有 return 出口
+        QVERIFY2(exec.contains("AuthSnapshotGuard"), "executeAuth 缺少统一清理守卫");
+        QVERIFY2(exec.contains("setAuthContext(QString())"),
+                 "executeAuth 未在入口/出口清空身份快照");
+
+        const int inv = all.indexOf("void AppCore::invalidateAuth(");
+        QVERIFY(inv >= 0);
+        const int invNext = all.indexOf("\nvoid AppCore::", inv + 10);
+        const QByteArray invBody = all.mid(inv, invNext > inv ? invNext - inv : -1);
+        QVERIFY2(invBody.contains("setAuthContext(QString())"),
+                 "invalidateAuth 未清空身份快照");
+    }
+
+    // ---------------- 审计修复 B5：柜内冷抓 ROI 不二次裁切 ----------------
+    void cabinetColdGrabNoDoubleRoiCrop()
+    {
+        const QString srcDir = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                               + QStringLiteral("/../src");
+        QFile src(srcDir + QStringLiteral("/backend/inference_manager.cpp"));
+        QVERIFY2(src.open(QIODevice::ReadOnly), "无法读取 inference_manager.cpp");
+        const QByteArray all = src.readAll();
+        const int fn = all.indexOf("void CabinetTask::process(");
+        QVERIFY(fn >= 0);
+        const int next = all.indexOf("\nvoid CabinetTask::", fn + 10);
+        const QByteArray body = all.mid(fn, next > fn ? next - fn : -1);
+        QVERIFY2(!body.contains("spec.roi ="),
+                 "冷抓仍向 CaptureSpec 传 ROI（videocrop 一次 + gridFromImage 再一次）");
+        QVERIFY2(body.contains("gridFromImage(img, roi)"),
+                 "冷抓网格化未使用与基线一致的归一化 ROI");
+    }
+
+    // ---------------- 审计修复 B6：后台维护完成后失效统计缓存 ----------------
+    void auditMaintAsyncInvalidatesStatsCache()
+    {
+        const QString path = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                             + QStringLiteral("/../src/backend/auditlog.cpp");
+        QFile f(path);
+        QVERIFY2(f.open(QIODevice::ReadOnly), "无法读取 auditlog.cpp");
+        const QByteArray body = f.readAll();
+        const int fn = body.indexOf("void AuditLog::maintainAsync(");
+        QVERIFY(fn >= 0);
+        const int next = body.indexOf("\nQVariantMap AuditLog::stats", fn + 10);
+        QVERIFY(next > fn);
+        const QByteArray seg = body.mid(fn, next - fn);
+        QVERIFY2(seg.contains("invalidateStats()"),
+                 "maintainAsync 线程结束后未失效统计缓存");
+    }
+
+    // ---------------- 审计修复 B7：审计写入遇锁超时不丢行 ----------------
+    void auditWriteRetriesOnBusyInsteadOfDropping()
+    {
+        const QString srcDir = QFileInfo(QString::fromLatin1(__FILE__)).absolutePath()
+                               + QStringLiteral("/../src");
+        QFile f(srcDir + QStringLiteral("/backend/auditlog.cpp"));
+        QVERIFY2(f.open(QIODevice::ReadOnly), "无法读取 auditlog.cpp");
+        const QByteArray body = f.readAll();
+        QVERIFY2(body.contains("PRAGMA busy_timeout=15000"),
+                 "审计连接 busy_timeout 未提高到 15000ms");
+        QVERIFY2(body.contains("m_pendingWrites.append("),
+                 "write() 未把记录放入待补写队列");
+        QVERIFY2(body.contains("scheduleWriteRetry()"),
+                 "写入失败后未安排定时重试");
+        QVERIFY2(body.contains("void AuditLog::flushPendingWrites()"),
+                 "缺少待补写队列 flush 实现");
+        const int fl = body.indexOf("void AuditLog::flushPendingWrites()");
+        const int fn = body.indexOf("void AuditLog::write(", fl);
+        QVERIFY(fl >= 0 && fn > fl);
+        const QByteArray flush = body.mid(fl, fn - fl);
+        QVERIFY2(flush.contains("m_pendingWrites.remove(0, done)"),
+                 "补写成功后未移除已写队列项");
+        QVERIFY2(flush.contains("scheduleWriteRetry()"),
+                 "补写失败后未继续安排重试");
     }
 };
 

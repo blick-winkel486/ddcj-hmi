@@ -444,6 +444,9 @@ ApplyResult SubsystemModel::applySettings() {
     QHash<QString, QVariant> accepted;
     for (const auto& e : PT::kSettingRegs) {
         if (!m_settings.contains(e.key)) continue;
+        // ★ 审计修复 A2：模块地址只读（点表白名单明确排除 0x0000）。
+        //   不校验、不组帧、不下发，避免被 doWrite 白名单拦下后把批次卡住。
+        if (e.reg == PT::MODULE_ADDR) continue;
         const QVariant v = m_settings[e.key];
         const double num = e.isInt ? double(v.toInt()) : v.toDouble();
         if (!qIsFinite(num) || num < e.minV || num > e.maxV) {
@@ -554,6 +557,15 @@ ApplyResult SubsystemModel::applySettings() {
     qInfo() << "[下发] 参数保存：共" << items.size() << "项交给下发闭环"
             << QStringLiteral("（其中 %1 项下发、%2 项跳过）").arg(willSend).arg(willSkip)
             << "（0x003B DEVICE_FLASH_INIT 禁止写入，清单不含该地址）";
+    // ★ 审计修复 A2：同步派发并看实际入队帧数。
+    //   一帧都没入队（controlReady 不成立 / 被锁 / 被拒）不得返回 Dispatched ——
+    //   否则 QML 会 markSaved() 并显示"已下发"，实际一帧未发。
+    if (m_settingDispatchFn) {
+        const int dispatched = m_settingDispatchFn(items);
+        if (dispatched > 0) return ApplyResult::Dispatched;
+        if (dispatched < 0) return ApplyResult::NothingToDo;
+        return ApplyResult::Rejected;
+    }
     emit settingWriteBatch(items);
     return ApplyResult::Dispatched;
 }

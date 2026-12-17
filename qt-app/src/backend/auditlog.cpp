@@ -14,8 +14,17 @@
 #include <QTextStream>
 #include <QDebug>
 #include <QMetaObject>
+#include <QTimer>
+#ifdef Q_OS_WIN
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 static const char* kConn = "ddcj_audit";
+// ★ 审计修复 B7：长导出（共享读锁）与大库 VACUUM（排他锁）可能持续超过 3 s，
+//   主连接等待写锁的上限提高到 15 s；配合 write() 的待补写队列，超时也不丢行。
+constexpr int kAuditBusyTimeoutMs = 15000;
 // ★ G-138（2026-12-10）：schema 版本。v1 = 当前 op_log 结构 + 两个索引。
 //   旧库无 user_version（=0）→ 一次性登记为 v1（结构由 CREATE IF NOT EXISTS 补齐）。
 constexpr int kSchemaVersion = 1;
@@ -149,7 +158,7 @@ bool AuditLog::open(const QString& path, bool allowRecover) {
     //   凭据，宁可等 3 秒也不能直接丢。维护连接同样要设（见 maintainAsync）。
     {
         QSqlQuery bt(d);
-        if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=3000"))) {
+        if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=15000"))) {
             // 设不上不降级（缺它只是并发窗口更脆，不影响单写正确性），但要留痕。
             qWarning() << "[审计] PRAGMA busy_timeout 设置失败:" << bt.lastError().text();
         } else {
@@ -157,7 +166,7 @@ bool AuditLog::open(const QString& path, bool allowRecover) {
             if (chk.exec(QStringLiteral("PRAGMA busy_timeout")) && chk.next()
                 && chk.value(0).toInt() < 1000)
                 qWarning() << "[审计] busy_timeout 回读偏小（实际"
-                           << chk.value(0).toInt() << "ms，期望 3000）";
+                           << chk.value(0).toInt() << "ms，期望 15000）";
         }
     }
     {
@@ -285,31 +294,63 @@ void AuditLog::tryRecoverCorrupt(const QString& path) {
         qWarning() << "[审计] 损坏库改名失败（可能无权）:" << path;
 }
 
-void AuditLog::write(const Rec& r) {
-    if (!m_ready) return;                       // 审计失败绝不影响主流程
+void AuditLog::scheduleWriteRetry() {
+    if (!m_retryTimer) {
+        m_retryTimer = new QTimer(this);
+        m_retryTimer->setSingleShot(true);
+        QObject::connect(m_retryTimer, &QTimer::timeout, this, [this]() {
+            flushPendingWrites();
+        });
+    }
+    if (!m_retryTimer->isActive()) m_retryTimer->start(1000);
+}
+
+// ★ 审计修复 B7：把待补写队列按原始时间顺序补写进库。任何一条失败即停下保留
+//   剩余项并安排 1 s 后重试 —— 长导出/大库 VACUUM 持锁超时不再丢审计行。
+void AuditLog::flushPendingWrites() {
+    if (!m_ready || m_pendingWrites.isEmpty()) return;
     QSqlDatabase d = db();
-    if (!d.isOpen()) return;
-    const QDateTime now = QDateTime::currentDateTime();
-    QSqlQuery q(d);
-    q.prepare(QStringLiteral(
-        "INSERT INTO op_log(epoch,ts,category,action,target,val,result,reason,auth,user,src)"
-        " VALUES(?,?,?,?,?,?,?,?,?,?,?)"));
-    q.addBindValue(now.toSecsSinceEpoch());
-    q.addBindValue(now.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
-    q.addBindValue(r.category);
-    q.addBindValue(r.action);
-    q.addBindValue(r.target);
-    q.addBindValue(r.val);
-    q.addBindValue(resultKey(r.result));
-    q.addBindValue(r.reason);
-    q.addBindValue(r.auth);
-    q.addBindValue(r.user);
-    q.addBindValue(r.src);
-    if (!q.exec()) {
-        m_err = q.lastError().text();
-        // ★ G-012（2026-12-09）：运行期写失败不能只刷 warning —— 状态不变等于静默失忆。
-        //   首次失败置降级并通知（顶栏告警 + 自检红项）；此后每 60 s 最多一条 warning，
-        //   避免磁盘满时每条操作都刷屏。恢复由下面"写成功"路径处理。
+    if (!d.isOpen()) {
+        scheduleWriteRetry();
+        return;
+    }
+    int done = 0;
+    bool failed = false;
+    QSqlError failErr;
+    for (int i = 0; i < m_pendingWrites.size(); ++i) {
+        const PendingWrite& p = m_pendingWrites.at(i);
+        QSqlQuery q(d);
+        q.prepare(QStringLiteral(
+            "INSERT INTO op_log(epoch,ts,category,action,target,val,result,reason,auth,user,src)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?)"));
+        q.addBindValue(p.epoch);
+        q.addBindValue(p.ts);
+        q.addBindValue(p.rec.category);
+        q.addBindValue(p.rec.action);
+        q.addBindValue(p.rec.target);
+        q.addBindValue(p.rec.val);
+        q.addBindValue(resultKey(p.rec.result));
+        q.addBindValue(p.rec.reason);
+        q.addBindValue(p.rec.auth);
+        q.addBindValue(p.rec.user);
+        q.addBindValue(p.rec.src);
+        if (!q.exec()) {
+            failErr = q.lastError();
+            failed = true;
+            break;
+        }
+        qInfo() << "[审计]" << p.rec.action << "=>" << resultKey(p.rec.result)
+                << (p.rec.reason.isEmpty() ? "" : p.rec.reason);
+        ++done;
+    }
+    if (done > 0) {
+        m_pendingWrites.remove(0, done);
+        invalidateStats();
+        emit appended();
+    }
+    if (failed) {
+        m_err = failErr.text();
+        // ★ G-012：运行期写失败显式降级；区别是这次记录仍在队列里，锁释放后会补写。
         ++m_writeFailStreak;
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
         if (!m_degraded) {
@@ -317,13 +358,15 @@ void AuditLog::write(const Rec& r) {
             m_degradeReason = m_err;
             invalidateStats();
             emit healthChanged(false, m_degradeReason);
-            qCritical() << "[审计] 写入失败，审计库降级（操作将不落库）:" << m_err;
+            qCritical() << "[审计] 写入受阻，已排队" << m_pendingWrites.size()
+                        << "条待补写:" << m_err;
             m_lastFailWarnAt = nowMs;
         } else if (nowMs - m_lastFailWarnAt >= 60000) {
             m_lastFailWarnAt = nowMs;
-            qWarning() << "[审计] 仍写入失败（已降级，60 s 内只报一条）:"
-                       << m_err << "连续" << m_writeFailStreak << "次";
+            qWarning() << "[审计] 仍写入受阻（已排队" << m_pendingWrites.size()
+                       << "条，60 s 内只报一条）:" << m_err;
         }
+        scheduleWriteRetry();
         return;
     }
     // ★ G-012：写成功。若此前是运行期降级（库还在、只是刚才写不进）则恢复状态。
@@ -331,6 +374,7 @@ void AuditLog::write(const Rec& r) {
         m_degraded = false;
         m_degradeReason.clear();
         m_writeFailStreak = 0;
+        invalidateStats();
         // ★ G-141：若启动期安全降级仍在，写恢复不能对外报"健康"。
         if (m_schemaDegraded)
             emit healthChanged(false, m_schemaReason);
@@ -339,9 +383,16 @@ void AuditLog::write(const Rec& r) {
         qInfo() << "[审计] 写入恢复，审计库降级解除"
                 << (m_schemaDegraded ? "（启动安全降级仍生效）" : "");
     }
-    invalidateStats();   // 新增一条 → 统计缓存作废
-    qInfo() << "[审计]" << r.action << "=>" << resultKey(r.result) << (r.reason.isEmpty() ? "" : r.reason);
-    emit appended();
+}
+
+void AuditLog::write(const Rec& r) {
+    if (!m_ready) return;                       // 审计失败绝不影响主流程
+    // ★ 审计修复 B7：先入队再尝试落库；落库失败（SQLITE_BUSY/LOCKED 等）时保留
+    //   原始时间戳并由定时重试补写，避免导出/VACUUM 持锁期间审计行直接丢失。
+    const QDateTime now = QDateTime::currentDateTime();
+    m_pendingWrites.append(PendingWrite{r, now.toSecsSinceEpoch(),
+                                        now.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))});
+    flushPendingWrites();
 }
 
 // ★ G-140（2026-12-10）：-1 = 条数不可知（库未打开 / 查询失败），0 = 真空库。
@@ -481,10 +532,14 @@ QString AuditLog::exportCsvOnConnection(QSqlDatabase db, const QString& path,
     QString fn = stem + ".csv";
     for (int i = 2; QFile::exists(fn); ++i)
         fn = stem + QString("_%1.csv").arg(i);
-    QFile f(fn);
+    // ★ 审计修复 C8：导出写入同目录 .tmp 临时文件，完整写完并 fsync 后原子重命名；
+    //   中断/写失败删除临时文件，不残留半成品 CSV。
+    const QString tmpFn = fn + QStringLiteral(".tmp");
+    QFile::remove(tmpFn);
+    QFile f(tmpFn);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         const QString why = f.errorString();
-        qWarning() << "[审计] 导出失败，无法写文件:" << fn << why;
+        qWarning() << "[审计] 导出失败，无法写文件:" << tmpFn << why;
         if (error) *error = why;
         return QString();
     }
@@ -502,7 +557,8 @@ QString AuditLog::exportCsvOnConnection(QSqlDatabase db, const QString& path,
         if (QThread::currentThread()->isInterruptionRequested()) {
             ts.flush();
             f.close();
-            const QString why = QStringLiteral("任务已中止，仅保留已写文件（不登记为成功导出）");
+            QFile::remove(tmpFn);
+            const QString why = QStringLiteral("任务已中止，未生成导出文件（不登记为成功导出）");
             if (error) *error = why;
             return QString();
         }
@@ -520,13 +576,29 @@ QString AuditLog::exportCsvOnConnection(QSqlDatabase db, const QString& path,
         // 后台任务只在线程内检查退出请求，不 processEvents，更不能跨线程刷新 GUI。
     }
     ts.flush();
-    if (ts.status() != QTextStream::Ok) {
-        const QString why = QStringLiteral("写入失败：%1").arg(f.errorString());
-        f.close();
+    const bool streamOk = (ts.status() == QTextStream::Ok);
+    const bool flushOk = f.flush();
+#ifdef Q_OS_WIN
+    const bool syncOk = flushOk && (::_commit(f.handle()) == 0);
+#else
+    const bool syncOk = flushOk && (::fsync(f.handle()) == 0);
+#endif
+    f.close();
+    if (!streamOk || !syncOk) {
+        QFile::remove(tmpFn);
+        const QString why = QStringLiteral("写入失败：%1")
+                                .arg(streamOk ? QStringLiteral("fsync 失败") : f.errorString());
+        qWarning() << "[审计] 导出落盘失败:" << tmpFn << why;
         if (error) *error = why;
         return QString();
     }
-    f.close();
+    if (!QFile::rename(tmpFn, fn)) {
+        QFile::remove(tmpFn);
+        const QString why = QStringLiteral("导出文件重命名失败");
+        qWarning() << "[审计] 导出落盘失败:" << tmpFn << "->" << fn;
+        if (error) *error = why;
+        return QString();
+    }
     if (outCount) *outCount = n;
     qInfo() << "[审计] 已导出" << n << "条 ->" << fn;
     return fn;
@@ -549,7 +621,7 @@ bool AuditLog::exportCsvAsync(const QString& fromIso, const QString& toIso,
             } else {
                 {
                     QSqlQuery bt(db);
-                    if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=3000")))
+                    if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=15000")))
                         error = bt.lastError().text();
                 }
                 if (error.isEmpty())
@@ -620,6 +692,8 @@ bool AuditLog::startTask(std::function<void(const worker_lifecycle::WeakContext&
 
 void AuditLog::finishTask() {
     m_taskBusy = false;
+    // ★ 审计修复 B7：后台任务释放锁后立刻补写排队中的审计记录。
+    flushPendingWrites();
 }
 
 bool AuditLog::purgeAllAsync(const std::function<void(int, const QString&)>& finished) {
@@ -649,7 +723,7 @@ bool AuditLog::purgeAllAsync(const std::function<void(int, const QString&)>& fin
                     //   （"cannot VACUUM - SQL statements in progress"）。
                     {
                         QSqlQuery bt(db);
-                        if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=3000")))
+                        if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=15000")))
                             error = bt.lastError().text();
                     }
                     if (error.isEmpty() && cancelled()) {
@@ -692,6 +766,7 @@ bool AuditLog::purgeAllAsync(const std::function<void(int, const QString&)>& fin
             const QPointer<AuditLog> self = w.guard<AuditLog>();
             if (!self) return;
             self->invalidateStats();
+            self->flushPendingWrites();
             finished(removed, error);
         });
     });
@@ -849,7 +924,7 @@ void AuditLog::maintainAsync(int days, qint64 maxBytes) {
                 //   一拿写锁，主线程那条审计写就立刻 SQLITE_BUSY 失败。
                 {
                     QSqlQuery bt(db);
-                    if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=3000")))
+                    if (!bt.exec(QStringLiteral("PRAGMA busy_timeout=15000")))
                         qWarning() << "[审计] 后台维护 busy_timeout 设置失败:"
                                    << bt.lastError().text();
                 }
@@ -923,6 +998,13 @@ void AuditLog::maintainAsync(int days, qint64 maxBytes) {
         QSqlDatabase::removeDatabase(conn);
     });
     QObject::connect(m_maintThread, &QThread::finished, m_maintThread, &QObject::deleteLater);
+    // ★ 审计修复 B6：后台清理/压实改动了行数与文件体积，但主线程统计缓存 m_statsCache
+    //   原来没人作废 → 统计卡一直显示清理前的条数/占用直到下次写入。线程结束后回到
+    //   所属主线程（context=this）清缓存，让下一次 stats() 重新查询。
+    QObject::connect(m_maintThread, &QThread::finished, this, [this]() {
+        invalidateStats();
+        flushPendingWrites();
+    });
     m_maintThread->start();
 }
 

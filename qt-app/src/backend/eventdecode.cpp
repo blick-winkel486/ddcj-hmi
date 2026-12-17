@@ -87,7 +87,11 @@ Layout fromJson(const QByteArray& json, const Layout& base, QString* err)
     }
     l.recordWords = rw;
     l.countIndex  = ci;
-    l.maxRecords  = qMin(l.maxRecords, ci / rw);
+    // ★ 审计修复 B1：countIndex=-1 表示"未提供条数字段"，不能拿它算上限 ——
+    //   整数除法 -1/rw == 0 会把 maxRecords 变成 0，记录区静默解出 0 条。
+    //   此时保留 base 的结构上限（并按区长度/每条字数额度收敛）。
+    if (ci >= 0) l.maxRecords = qMin(l.maxRecords, ci / rw);
+    else         l.maxRecords = qMin(l.maxRecords, l.totalWords / rw);
 
     l.fields.clear();
     const QJsonArray fs = o.value(QStringLiteral("fields")).toArray();

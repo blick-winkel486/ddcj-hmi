@@ -2355,6 +2355,10 @@ void MediaStore::saveSnapshot(int channel) {
         int w = 0, h = 0;
         QImage img;
         bool registered = false;
+        // ★ 审计修复 C1：写盘统一先落同目录 .tmp 临时文件，成功后原子重命名到最终 .jpg；
+        //   失败/中断删除临时文件，避免残留半截 JPG 被台账当有效抓拍登记。
+        const QString tmpPath = path + QStringLiteral(".tmp");
+        QFile::remove(tmpPath);
         if (!sim && !srcKey.isEmpty()) {
             registered = VideoView::isRegistered(srcKey);
             img = VideoView::frameForSource(srcKey);
@@ -2364,7 +2368,12 @@ void MediaStore::saveSnapshot(int channel) {
                 log = QStringLiteral("预览无新鲜帧（未出帧或已超龄），拒绝用旧图抓拍");
         }
         if (!img.isNull()) {
-            ok = img.save(path, "JPG", 92);
+            ok = img.save(tmpPath, "JPG", 92);
+            if (ok) {
+                QFile::remove(path);
+                ok = QFile::rename(tmpPath, path);
+            }
+            if (!ok) QFile::remove(tmpPath);
             fromPreview = ok;
             w = img.width();
             h = img.height();
@@ -2381,13 +2390,19 @@ void MediaStore::saveSnapshot(int channel) {
             //   ⚠ /dev/video0 若正被 AI 预热流占用，这里会报设备忙（v4l2 单会话）。
             const QString pipe = !uri.isEmpty()
                 ? QStringLiteral("rtspsrc location=%1 latency=200 ! decodebin ! "
-                                 "videoconvert ! jpegenc ! filesink location=%2").arg(uri, path)
+                                 "videoconvert ! jpegenc ! filesink location=%2").arg(uri, tmpPath)
                 : (!dev.isEmpty()
                    ? QStringLiteral("v4l2src device=%1 num-buffers=1 ! videoconvert ! "
-                                    "jpegenc ! filesink location=%2").arg(dev, path)
+                                    "jpegenc ! filesink location=%2").arg(dev, tmpPath)
                    : QStringLiteral("videotestsrc num-buffers=1 ! timeoverlay ! videoconvert ! "
-                                    "jpegenc ! filesink location=%1").arg(path));
-            ok = gstGrabOneFrame(gst, pipe, path, &log);
+                                    "jpegenc ! filesink location=%1").arg(tmpPath));
+            ok = gstGrabOneFrame(gst, pipe, tmpPath, &log);
+            if (ok) {
+                QFile::remove(path);
+                ok = QFile::rename(tmpPath, path);
+                if (!ok) log = QStringLiteral("临时抓拍文件重命名失败");
+            }
+            if (!ok) QFile::remove(tmpPath);
             if (!ok && !srcKey.isEmpty() && VideoView::isPreviewing(srcKey))
                 log = QStringLiteral("该通道还没出帧（预览刚起？），请稍后再试");
         }
@@ -2470,8 +2485,10 @@ int MediaStore::scanAuxDirs()
     int added = 0;
     QSet<QString> known = media_files::knownPaths(m_files);
     struct Aux { const char* dir; const char* type; bool nested; };
+    // ★ 审计修复 B4：审计导出 CSV 落在 audit/export/ 子目录，原来 audit 只列一层，
+//   重启扫盘不递归 → 文件管理台账丢失这些导出文件。audit 按 nested=true 递归一层。
     static const Aux aux[] = {
-        {"/log", "日志", false}, {"/audit", "审计", false}, {"/face", "人脸附件", true}
+        {"/log", "日志", false}, {"/audit", "审计", true}, {"/face", "人脸附件", true}
     };
     for (const Aux& a : aux) {
         const QString dirPath = data + QString::fromLatin1(a.dir);
@@ -2514,8 +2531,9 @@ void MediaStore::reconcileManagedFiles()
     QSet<QString> disk;
     const QString data = QCoreApplication::applicationDirPath() + QStringLiteral("/data");
     struct Root { const char* dir; bool nested; };
+    // ★ 审计修复 B4：/audit 需包含 audit/export 子目录，对账时同样递归一层。
     static const Root roots[] = {{"/record", false}, {"/export", false},
-                                 {"/audit", false}, {"/log", false}, {"/face", true}};
+                                 {"/audit", true}, {"/log", false}, {"/face", true}};
     for (const Root& r : roots) {
         QDir dir(data + QString::fromLatin1(r.dir));
         if (!dir.exists()) continue;

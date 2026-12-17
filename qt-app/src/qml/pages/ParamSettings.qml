@@ -287,11 +287,12 @@ PageBase {
                     fieldKey: "title"; text: page.st["title"]
                     onEditingFinished: page.commit("title", text) } }
             RowLayout { spacing: 10
+                // ★ 审计修复 A2：模块地址按只读处理（点表白名单排除 0x0000）。
+                //   不给编辑框，避免"看似能改、保存却被后端拒绝"的错配。
                 Label { text: "模块地址"; Layout.preferredWidth: 118; font.pixelSize: 14; color: Theme.ink2 }
-                Input { Layout.preferredWidth: 90; font.pixelSize: 14
-                    fieldKey: "moduleAddr"; text: page.st["moduleAddr"]; validator: IntValidator { bottom: page.spec("moduleAddr").min; top: page.spec("moduleAddr").max }
-                    onEditingFinished: page.commitRange("moduleAddr", Number(text), Number(text)) }
-                Label { text: page.spec("moduleAddr").rangeText; font.pixelSize: 12; font.bold: true; color: Theme.muted } }
+                Label { Layout.preferredWidth: 90; font.pixelSize: 14; color: Theme.ink
+                    text: page.st["moduleAddr"] === undefined ? "--" : String(page.st["moduleAddr"]) }
+                Label { text: "1~247（只读）"; font.pixelSize: 12; font.bold: true; color: Theme.muted } }
             RowLayout { spacing: 10
                 Label { text: "对外 485 波特率"; Layout.preferredWidth: 118; font.pixelSize: 14; color: Theme.ink2 }
                 // ★ G-100：初值 + 回写样板收进 BoundSelect（indexOf 映射走 readIndex）
@@ -567,7 +568,7 @@ PageBase {
                 // 后端已经 emit userNotify 说明了原因，这里不再重复弹提示
                 page.saveStateMsg = "未下发任何帧（改动项都不适用），参数未变更"
             } else {
-                page.saveStateMsg = "校验未通过，整批未下发；请按提示改正后再保存"
+                page.saveStateMsg = "参数未下发（校验未通过或控制条件不成立）；请按提示处理"
             }
         }
     }

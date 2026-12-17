@@ -406,18 +406,26 @@ static QImage acquireFrame(bool* interrupted, qint64* capturedAtMs)
 {
     *interrupted = false;
     if (capturedAtMs) *capturedAtMs = 0;
-    if (AiVision::hasReusableFrame())
-        return AiVision::grabFrameWithTime(capturedAtMs);
+    // ★ 审计修复 A3：源取 Face 任务源（DDCJ_AI_JOBS 优先），与推理门控/预热一致。
+    const QString faceSrc = AiVision::sourceForJob(ai_cfg::AiJob::Face);
+    // ★ 审计修复 C7：hasReusableFrameFor 在预热 active 时即为 true（哪怕首帧还没落盘），
+    //   原来直接 grab 后返回空帧，不进入下面的等待分支 → 预热刚起时人脸取帧立刻失败。
+    //   现在只要拿到空帧就按预热状态等待重试，直到首帧可用或超时。
+    if (AiVision::hasReusableFrameFor(faceSrc)) {
+        QImage f = AiVision::grabFrameForSource(faceSrc, ai_cfg::CaptureSpec(), false, capturedAtMs);
+        if (!f.isNull()) return f;
+    }
     if (AiVision::warmRunning()) {
         for (int waited = 0; waited < 8000; waited += 200) {
             if (threadInterrupted()) { *interrupted = true; return QImage(); }
             QThread::msleep(200);
-            if (AiVision::hasReusableFrame())
-                return AiVision::grabFrameWithTime(capturedAtMs);
+            QImage f = AiVision::grabFrameForSource(faceSrc, ai_cfg::CaptureSpec(), false, capturedAtMs);
+            if (!f.isNull()) return f;
         }
     }
     if (threadInterrupted()) { *interrupted = true; return QImage(); }
-    return AiVision::grabFrameWithTime(capturedAtMs);
+    // allowCold=true 只允许非主线程（本函数在后台人脸线程执行）。
+    return AiVision::grabFrameForSource(faceSrc, ai_cfg::CaptureSpec(), true, capturedAtMs);
 }
 
 // ★ G-074（2026-12-09）：脸框内水平梯度能量（灰度相邻像素差平方均值）——概率模糊。
@@ -633,7 +641,8 @@ void FaceService::invalidateRecognition()
 
 void FaceService::warmStart()
 {
-    const QString src = qEnvironmentVariable("DDCJ_AI_SOURCE").trimmed();
+    // ★ 审计修复 A3：预热源取 Face 任务源（DDCJ_AI_JOBS 优先），不再直读 DDCJ_AI_SOURCE。
+    const QString src = AiVision::sourceForJob(ai_cfg::AiJob::Face);
     // ★ 2026-12-11：弹层取景帧率 15 → 8。
     //   MIPI 上「15 fps」等于把曝光时间压到 1/15 s：环境稍暗就得拉增益补，
     //   噪点再被 ISP 降噪抹平 —— 现场表现就是"刚点进来很清晰，一两秒后越来越糊"

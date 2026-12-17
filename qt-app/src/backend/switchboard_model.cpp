@@ -604,15 +604,20 @@ bool SwitchBoardModel::doWrite(quint16 addr, quint16 val, bool isCoil, const QSt
                                 ? QStringLiteral("控制状态（0x0037）尚未读到，状态未知")
                                 : QStringLiteral("主站已置控制禁止（0x0037 .0=0）");
         qWarning() << "[控制] 拒绝下发：" << label << "——" << why;
-        auditRaw(cat, label,
-                 isCoil ? QString("0x05 coil=%1").arg(addr)
-                        : QString("0x06 reg=0x%1").arg(addr, 4, 16, QChar('0')),
-                 QStringLiteral("0"), AuditLog::Blocked,
-                 QStringLiteral("控制不可用，未发送任何帧：") + why,
-                 QStringLiteral("ui"), m_auth);
+        // ★ 审计修复 A2：这里和事务锁/防连点分支同口径 —— 构造 Pending 并走
+        //   auditSettle(Blocked)。原来只写一条 auditRaw、不计批次，批量帧在
+        //   controlReady 不成立时永远凑不满 total → 批次不结算、事务锁挂到 30s 超时。
+        Pending bp;
+        bp.cat = cat; bp.label = label; bp.addr = addr; bp.isCoil = isCoil;
+        bp.expect = val; bp.auth = m_auth; bp.batch = m_txn.m_curBatch;
+        bp.quiet = quiet;
+        bp.secret = label.startsWith(QStringLiteral("操作密码"));
+        auditSettle(bp, AuditLog::Blocked,
+                    QStringLiteral("控制不可用，未发送任何帧：") + why);
         OpTrace::stage(QStringLiteral("拦下"),
                        QString("%1：控制不可用（%2），未发送").arg(label, why), false);
-        feedback(QString("%1：控制不可用（%2），未下发").arg(label, why), false);
+        if (!quiet)
+            feedback(QString("%1：控制不可用（%2），未下发").arg(label, why), false);
         return false;
     }
 
@@ -624,13 +629,18 @@ bool SwitchBoardModel::doWrite(quint16 addr, quint16 val, bool isCoil, const QSt
         qWarning() << "[控制] 拒绝下发：地址不在可写白名单 addr=0x"
                    << QString::number(addr, 16) << "isCoil=" << isCoil
                    << "label=" << label;
-        auditRaw(QStringLiteral("控制"), label,
-                 QString("0x%1").arg(addr, 4, 16, QChar('0')), QStringLiteral("0"),
-                 AuditLog::Blocked,
-                 QStringLiteral("地址不在点表可写白名单（0x003B 禁写）"),
-                 QStringLiteral("ui"), m_auth);
-        feedback(QString("下发被拒：地址 0x%1 不在可写白名单（点表禁止写入）")
-                 .arg(addr, 4, 16, QChar('0')), false);
+        // ★ 审计修复 A2：同 controlReady 分支 —— 批量帧被白名单拦下也要计入批次，
+        //   否则批次凑不满 total、事务锁只能等 30s 超时释放。
+        Pending bp;
+        bp.cat = cat; bp.label = label; bp.addr = addr; bp.isCoil = isCoil;
+        bp.expect = val; bp.auth = m_auth; bp.batch = m_txn.m_curBatch;
+        bp.quiet = quiet;
+        bp.secret = label.startsWith(QStringLiteral("操作密码"));
+        auditSettle(bp, AuditLog::Blocked,
+                    QStringLiteral("地址不在点表可写白名单（0x003B 禁写）"));
+        if (!quiet)
+            feedback(QString("下发被拒：地址 0x%1 不在可写白名单（点表禁止写入）")
+                         .arg(addr, 4, 16, QChar('0')), false);
         return false;
     }
 
@@ -2235,7 +2245,7 @@ void SwitchBoardModel::syncTimeToBoard() {
 //   ② 只有"读到过配置区"才有资格判"未变"（m_cfg.size() > addr），
 //      否则上电还没读回来时会把所有项当"未变"全跳过，等于保存没生效。
 // ============================================================
-void SwitchBoardModel::applyParamBatch(const QVariantList& items) {
+int SwitchBoardModel::applyParamBatch(const QVariantList& items) {
     struct Item { quint16 addr; quint16 val; QString label; };
     QVector<Item> todo;
     QStringList skipped;
@@ -2258,7 +2268,7 @@ void SwitchBoardModel::applyParamBatch(const QVariantList& items) {
                  AuditLog::Blocked, why + QStringLiteral("；未发送任何帧"),
                  QStringLiteral("ui"), m_auth);
         feedback(QStringLiteral("参数保存被拒：%1，未发送任何帧").arg(why), false);
-        return;
+        return 0;
     }
 
     for (const QVariant& v : items) {
@@ -2285,7 +2295,7 @@ void SwitchBoardModel::applyParamBatch(const QVariantList& items) {
                  AuditLog::Blocked, QStringLiteral("数据源未启用，未下发任何帧"),
                  QStringLiteral("ui"), m_auth);
         feedback(QStringLiteral("参数保存失败：数据源未启用"), false);
-        return;
+        return 0;
     }
     if (todo.isEmpty()) {
         // ★ 第二轮审计 K43 / R2-F-21（2026-12-12）：这里原来无条件
@@ -2313,7 +2323,7 @@ void SwitchBoardModel::applyParamBatch(const QVariantList& items) {
             qWarning().noquote() << "[参数] 有" << skipped.size()
                                  << "项未下发（其余与主板一致）:" << skipped.join(QStringLiteral("；"));
         }
-        return;
+        return onlyUnchanged ? -1 : 0;
     }
 
     const QString bid = beginBatch(QStringLiteral("参数"), QStringLiteral("参数保存"),
@@ -2327,18 +2337,30 @@ void SwitchBoardModel::applyParamBatch(const QVariantList& items) {
                  QStringLiteral("cfg batch"), QString::number(todo.size()),
                  AuditLog::Blocked, QStringLiteral("另一个批量操作正在下发，未发送任何帧"),
                  QStringLiteral("ui"), m_auth);
-        return;
+        return 0;
     }
     m_txn.m_batches[bid].note = skipped.join(QStringLiteral("；"));
-    for (const Item& it : todo)
-        doWrite(it.addr, it.val, false, it.label,
-                /*hasRb=*/true, it.addr, -1, it.val, /*quiet=*/true,
-                QString(), QString(), QStringLiteral("参数"));
+    // ★ 审计修复 A2：统计真正入队的帧数。被 controlReady / 白名单拦下的帧会
+    //   经 doWrite→auditSettle(Blocked) 计入批次，但 doWrite 返回 false；
+    //   零帧入队绝不能报成功（同步失败汇总已由 flushBatch 给出）。
+    int enqueued = 0;
+    for (const Item& it : todo) {
+        if (doWrite(it.addr, it.val, false, it.label,
+                    /*hasRb=*/true, it.addr, -1, it.val, /*quiet=*/true,
+                    QString(), QString(), QStringLiteral("参数")))
+            ++enqueued;
+    }
     endBatch();
-    feedback(QString("参数保存：%1 项已下发%2，等待主板确认")
-             .arg(todo.size())
-             .arg(unchanged ? QString("（%1 项未变，已跳过）").arg(unchanged) : QString()),
-             true);
+    if (enqueued == todo.size()) {
+        feedback(QString("参数保存：%1 项已下发%2，等待主板确认")
+                 .arg(enqueued)
+                 .arg(unchanged ? QString("（%1 项未变，已跳过）").arg(unchanged) : QString()),
+                 true);
+    } else if (enqueued > 0) {
+        feedback(QString("参数保存：%1 项已下发，%2 项未入队（见上方原因）")
+                 .arg(enqueued).arg(todo.size() - enqueued), false);
+    }
+    return enqueued;
 }
 
 // 语音控制（0x0036 位域；MCU 执行后自动清 0）

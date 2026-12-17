@@ -5,11 +5,13 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QString>
+#include <QVector>
 #include <functional>
 
 #include "worker_lifecycle.h"   // K26：后台任务的弱生命周期（与 FaceService/MediaStore 同一套）
 
 class QThread;   // ★ G-104：后台任务线程（定义在 .cpp）
+class QTimer;
 
 // ============================================================
 // 操作审计（落盘 · SQLite）
@@ -163,6 +165,13 @@ private:
     //   但状态必须显式，且不随"写成功"解除。
     bool    m_schemaDegraded = false;
     QString m_schemaReason;
+    // ★ 审计修复 B7：长导出/VACUUM 持锁超过 busy_timeout 时，主线程审计写入不能丢行。
+    //   失败记录连同原始时间戳进入待补写队列，定时重试直到成功；成功后按原时间落库。
+    struct PendingWrite { Rec rec; qint64 epoch = 0; QString ts; };
+    QVector<PendingWrite> m_pendingWrites;
+    QTimer* m_retryTimer = nullptr;
+    void flushPendingWrites();
+    void scheduleWriteRetry();
     QString m_path, m_err;
     // ★ G-104：后台维护线程（finished → deleteLater）。用 QPointer：对象被事件循环回收后
     //   指针自动变空，析构与 isRunning 守卫都不会再碰已释放的 QThread（裸指针会段错误）。

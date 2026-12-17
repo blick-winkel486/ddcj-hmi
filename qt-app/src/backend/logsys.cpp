@@ -98,7 +98,9 @@ bool             g_writerRunning = false;
 //   shutdown() 用它做"有界等待"，与 g_writerRunning（shutdown 自己收尾时清）分开。
 bool             g_writerExited  = false;
 bool             g_writerStop    = false;
-std::thread      g_writer;
+// ★ 审计修复 C9：写线程对象放在堆上管理 —— 退出超时时 detach 并故意泄漏该对象，
+//   避免静态 std::thread 析构时因仍 joinable 触发 std::terminate。
+std::thread*     g_writer = nullptr;
 
 // ---------------------------------------------------------------- 级别
 
@@ -476,7 +478,7 @@ void LogSys::install(const QString& logDir)
         g_writerRunning = true;
         g_writerExited  = false;      // ★ K40：新一轮 install 重置退出标志
     }
-    g_writer = std::thread(writerLoop);
+    g_writer = new std::thread(writerLoop);
     // 退出兜底：正常退出走 std::exit → atexit；abort（Fatal）已在处理器里先同步 flush。
     std::atexit([]() { LogSys::shutdown(); });
 
@@ -549,7 +551,7 @@ void LogSys::shutdown()
     //   录像 EOS 收尾（moov）也会被撕掉，比丢最后几行日志代价大得多。
     //   现在最多等 kShutdownJoinMs：等不到就明确放弃（日志是"尽力保全"，
     //   不能反过来拖死关机），并留一条 stderr 警示。
-    if (needJoin && g_writer.joinable()) {
+    if (needJoin && g_writer && g_writer->joinable()) {
         // 等 g_writerExited 而不是 g_writerRunning —— 后者写线程从不改动。
         // 预算与步长走 logsys_shutdown.h（纯判据，可单测）。
         bool exited = false;
@@ -563,14 +565,22 @@ void LogSys::shutdown()
             exited = g_writerExited;
         }
         if (!logsys_shutdown::mayJoin(exited)) {
-            // 超时：放弃该线程，绝不 detach 后销毁静态对象（那才是 UB）。
-            // 进程马上要退，资源由 OS 回收；这里只留一条警示。
+            // ★ 审计修复 C9：超时后必须先 detach 并放弃堆上的线程对象 ——
+            //   若保留 joinable 的静态 std::thread，进程退出析构时会 std::terminate。
+            //   线程与进程同时退出，资源由 OS 回收；对象故意不 delete（指针置空）。
+            if (g_writer->joinable()) g_writer->detach();
+            g_writer = nullptr;
             QMutexLocker slk(&g_stderrMx);
-            std::fputs("[logsys] 写线程未在预算内退出，放弃等待（可能丢失最后若干行）\n", stderr);
+            std::fputs("[logsys] 写线程未在预算内退出，已 detach 放弃等待（可能丢失最后若干行）\n", stderr);
             std::fflush(stderr);
             return;
         }
-        g_writer.join();       // 已确认退出，join 立即返回
+        g_writer->join();       // 已确认退出，join 立即返回
+        delete g_writer;
+        g_writer = nullptr;
+    } else if (g_writer && !g_writer->joinable()) {
+        delete g_writer;
+        g_writer = nullptr;
     }
 
     // 丢弃计数汇总的 stderr 输出。

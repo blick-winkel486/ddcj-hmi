@@ -17,6 +17,7 @@
 #include <QObject>
 #include <QString>
 #include <QHash>
+#include <QSet>
 #include <QVariantList>
 #include <QVector>
 
@@ -67,11 +68,16 @@ public:
     //   现在返回 true = 已落库、可以清；false = 已转入重试槽。
     //   供测试与诊断直接调用；正常路径由 sample() 内部调无参版本。
     bool rollupMinuteChecked();
+    // ★ 审计修复 B3：补算 minute 有数据但 day/month 缺失的聚合（open 时自动调用，也供测试/诊断调用）。
+    void catchUpAggregates();
 private:
     // ★ K37：把 m_acc 挪到重试槽（按分钟键保存，下一轮幂等重写）。
     void moveAccToRetry();
-    void rollupDay();         // 上一日 → day 表（由 minute 聚合）
-    void rollupMonth();       // 上月 → month 表（由 day 聚合）
+    // ★ 审计修复 B3：返回是否落库成功；失败由调用方记入重试集，下一分钟边界重试。
+    //   参数化日期/月份，支持启动时补算断电期间缺失的历史聚合。
+    bool rollupDay(const QString& day);     // 指定日 → day 表（由 minute 聚合）
+    bool rollupMonth(const QString& mo);    // 指定月 → month 表（由 day 聚合）
+    void retryFailedAggregates();           // 重试上次失败的日/月聚合
     void prune();             // 过期数据清理
     void flushPending();      // raw 降采样缓冲 → raw（一个事务）
     struct Sample { qint64 ts; int point; double temp; };
@@ -84,6 +90,8 @@ private:
     qint64 m_lostSamples = 0;  // ★ G-060：累计丢失 raw 条数（退出/flush 失败/上限丢弃）
     bool m_seedDemo = false;   // 默认不灌演示数据（真机安全默认）
     qint64 m_lastMinute = 0;
+    // ★ 审计修复 C3：按距上次清理的经过时间触发 prune，不再依赖整点恰好有采样。
+    qint64 m_lastPruneSec = 0;
     // ★ 第二轮审计 K37（2026-12-12）：分钟聚合的"待重试槽"。
     //   提交失败时把那一分钟整批挪到这里（连同它的分钟键），而不是留在 m_acc
     //   里跟下一分钟的样本混成一条 —— 那会把 min/max/avg 全算错。
@@ -91,6 +99,9 @@ private:
     QHash<int, MinuteAcc> m_retryAcc;
     qint64 m_retryMinute = 0;
     QString m_lastDay, m_lastMonth;
+    // ★ 审计修复 B3：失败待重试的日/月聚合键（跨日写失败或断电补算失败后，下一分钟边界重试）。
+    QSet<QString> m_retryDays;
+    QSet<QString> m_retryMonths;
     // 兜底聚合缓存：day/month 表还没攒出来时，daily/monthly 要现扫 minute 表聚合。
     // 数据页首屏（Trend 一次拉 3 个测点）和来回切页会重复触发同一次重扫 ——
     // 同一分钟内 minute 数据不变，结果可以复用。每次 rollupMinute 写进新的一分钟

@@ -211,9 +211,12 @@ AppCore::AppCore(QObject* parent) : QObject(parent) {
     m_model->attachModbus(m_modbus);                       // 控制槽 → 0x05/0x06
     QObject::connect(m_modbus, &ModbusManager::writeResult,
                      m_model, &SwitchBoardModel::onWriteResult);   // 回执 → 待确认
-    // 参数设置页"保存"：整批交给下发闭环（逐项 0x06 真下发 + 一条"参数"类审计）
-    QObject::connect(m_subsys, &SubsystemModel::settingWriteBatch, m_model,
-                     &SwitchBoardModel::applyParamBatch);
+    // 参数设置页"保存"：整批交给下发闭环（逐项 0x06 真下发 + 一条"参数"类审计）。
+    // ★ 审计修复 A2：改为同步函数注入，让 applySettings() 拿回实际入队帧数；
+    //   零帧入队时不再返回 Dispatched（QML 不 markSaved）。
+    m_subsys->attachSettingDispatch([this](const QVariantList& items) {
+        return m_model ? m_model->applyParamBatch(items) : 0;
+    });
 
     // 操作过程录像：柜内/本机任一操作 → 两路柜内 IPC 同时起段
     QObject::connect(m_model, &SwitchBoardModel::operationOccurred, m_subsys,
@@ -392,6 +395,8 @@ void AppCore::invalidateAuth(const QString& reason)
         m_pendingFaceExport.clear();
     if (!reason.isEmpty()) qInfo() << "[认证] 会话作废：" << reason;
     m_authSession.cancel();
+    // ★ 审计修复 B2：会话作废时同步清掉模型层身份快照，不留可绕过一次性令牌的残影。
+    if (m_model) m_model->setAuthContext(QString());
     if (m_subsys) m_subsys->invalidateFaceRecognition();
     emit authGenerationChanged(0);
 }
@@ -482,6 +487,15 @@ QVariantMap AppCore::completePasswordAuth(quint64 generation, const QString& pas
 
 // 认证通过后执行（动作码由页面 requestAuth 传入，main.qml 在人脸/密码通过后回调）
 void AppCore::executeAuth(const QString& action, const QString& credential) {
+    // ★ 审计修复 B2：身份快照 m_auth 必须在本函数所有出口清空。
+    //   原来只在走到函数末尾清；安全帽拦截、consume 失败等早退会留下上一次的
+    //   method/name/role，后续任何直接调高风险槽的路径可凭非空快照绕过一次性句柄语义。
+    //   进入先清旧值，再用 RAII 守卫保证任何返回路径都清空（含将来新增的早退）。
+    struct AuthSnapshotGuard {
+        SwitchBoardModel* model = nullptr;
+        ~AuthSnapshotGuard() { if (model) model->setAuthContext(QString()); }
+    } authGuard{m_model};
+    if (m_model) m_model->setAuthContext(QString());
     // K08：句柄必须由当前会话签发，且动作/有效期/一次性都必须在后端复核。
     if (credential == QLatin1String("face") || credential == QLatin1String("password")
         || credential == QLatin1String("password_override")) {
@@ -551,6 +565,7 @@ void AppCore::executeAuth(const QString& action, const QString& credential) {
             m_audit->write(r);
         }
         m_model->notify(why, false);
+        // 早退由 AuthSnapshotGuard 统一清空快照（审计修复 B2）。
         return;
     }
 
@@ -1555,21 +1570,26 @@ void AppCore::checkCabinetPositions()
     if (bad.isEmpty()) return;
 
     const qint64 now = frame_watch::monotonicMs();
-    if (m_cabPosWarnAtMs > 0 && now - m_cabPosWarnAtMs < 5 * 60 * 1000) return;
-    m_cabPosWarnAtMs = now;
+    const QString desc = cabinet_status::describe(p);
+    for (const cabinet_status::Anomaly& a : bad) {
+        // ★ 审计修复 C5：每个矛盾类型各记各的 5 分钟节流窗口；原来全局共用一个时间戳，
+        //   先出现的矛盾会把后续其它柜位矛盾一起压住，运维只会看到其中一条。
+        qint64& lastAt = m_cabPosWarnAtMs[a.code];
+        if (lastAt > 0 && now - lastAt < 5 * 60 * 1000) continue;
+        lastAt = now;
 
-    const cabinet_status::Anomaly a = bad.first();
-    m_model->notify(QStringLiteral("柜内位置信号异常：%1").arg(a.text), false);
-    if (m_audit) {
-        AuditLog::Rec r;
-        r.category = QStringLiteral("识别");
-        r.action   = QStringLiteral("位置信号矛盾");
-        r.target   = a.code;
-        r.val      = cabinet_status::describe(p);
-        r.result   = AuditLog::Ack;      // 只是"记录了这个矛盾"，不是下发结果
-        r.src      = QStringLiteral("modbus");
-        m_audit->write(r);
+        m_model->notify(QStringLiteral("柜内位置信号异常：%1").arg(a.text), false);
+        if (m_audit) {
+            AuditLog::Rec r;
+            r.category = QStringLiteral("识别");
+            r.action   = QStringLiteral("位置信号矛盾");
+            r.target   = a.code;
+            r.val      = desc;
+            r.result   = AuditLog::Ack;      // 只是"记录了这个矛盾"，不是下发结果
+            r.src      = QStringLiteral("modbus");
+            m_audit->write(r);
+        }
+        qWarning().noquote() << "[柜内] 位置信号矛盾:" << a.code << a.text
+                             << "当前=" << desc;
     }
-    qWarning().noquote() << "[柜内] 位置信号矛盾:" << a.code << a.text
-                         << "当前=" << cabinet_status::describe(p);
 }

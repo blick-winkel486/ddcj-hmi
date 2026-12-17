@@ -515,7 +515,8 @@ bool startWarmRequested()
         fps = aiCtx().m_warmFps;
         src = aiCtx().m_warmSrc;
     }
-    if (src.isEmpty()) src = aiframe::canonicalAiSource(qEnvironmentVariable("DDCJ_AI_SOURCE"));
+    // ★ 审计修复 A3：兜底源也走 Face 任务源，不再退回裸 DDCJ_AI_SOURCE。
+    if (src.isEmpty()) src = aiframe::canonicalAiSource(AiVision::sourceForJob(ai_cfg::AiJob::Face));
     if (src.isEmpty()) return false;
     return startWarmPipe(src, fps > 0 ? fps : 15);
 }
@@ -733,7 +734,9 @@ void stopWarmPipe()
         aiCtx().m_warmWant = false;       // 引用可能仍在（切档），但当前管道必须退出
         dir = aiCtx().m_warmDir;
         aiCtx().m_warmDir.clear();
-        aiCtx().m_warmSrc.clear();
+        // ★ 审计修复 C6：不要清 m_warmSrc —— 它是"目标源"。startWarmHandle 先写入
+        //   新源再调 stopWarmPipe；原来这里清空后，旧进程退出触发的 startWarmRequested
+        //   读到空源就退回环境默认源，切源重启会短暂回到错误的相机。
     }
     if (p) {
         p->disconnect(); // 主动停止不进入异常退避；下面单独接 finished 释放设备
@@ -1082,6 +1085,27 @@ QString AiVision::warmStatus()
     return QString();
 }
 
+// ★ 审计修复 A3：任务源解析（环境变量 → 实际源）。
+//   人脸/安全帽/legacy 取帧入口统一用 Face 任务源，不再各自直读 DDCJ_AI_SOURCE。
+static QHash<QString, QString> aiJobEnv()
+{
+    static const char* kKeys[] = {
+        "DDCJ_AI_SOURCE", "DDCJ_AI_JOBS", "DDCJ_CABINET_SEC",
+        "DDCJ_IPC1_URL", "DDCJ_IPC2_URL", "DDCJ_IPC1_SUB_URL", "DDCJ_IPC2_SUB_URL"
+    };
+    QHash<QString, QString> env;
+    for (const char* k : kKeys) {
+        const QString key = QString::fromLatin1(k);
+        env.insert(key, qEnvironmentVariable(k));
+    }
+    return env;
+}
+
+QString AiVision::sourceForJob(ai_cfg::AiJob job)
+{
+    return ai_cfg::resolvedJobSource(aiJobEnv(), job);
+}
+
 // ★ 2026-12-14：抽成按源的实现，供 hasReusableFrame()（旧入口）与
 //   hasReusableFrameFor(src)（柜内任务）共用 —— 两份拷贝迟早会分叉。
 static bool hasReusableFrameForImpl(const QString &canonicalSrc)
@@ -1109,8 +1133,9 @@ static bool hasReusableFrameForImpl(const QString &canonicalSrc)
 
 bool AiVision::hasReusableFrame()
 {
-    // 与预热存储、取帧、旋转共用 canonical key；空源等价 ipc1。
-    return hasReusableFrameForImpl(qEnvironmentVariable("DDCJ_AI_SOURCE"));
+    // ★ 审计修复 A3：无参旧入口按 Face 任务源判定（配置 DDCJ_AI_JOBS 后
+    //   不再被 DDCJ_AI_SOURCE 架空）；空源等价 ipc1 由 canonicalAiSource 处理。
+    return hasReusableFrameForImpl(AiVision::sourceForJob(ai_cfg::AiJob::Face));
 }
 
 // ★ G-071（2026-12-09）：allowCold=false 时只读"便宜"来源（本地图片 / 预热 jpg /
@@ -1274,8 +1299,9 @@ QImage AiVision::grabPreviewFrameForSource(const QString& source, int maxWidth)
 //   grabFrameQuick()     —— 只读便宜来源，绝不冷抓；主线程安全（定时器/取景用它）。
 //   grabFrameBlocking()  —— 允许冷抓（QProcess + 最长 4 秒）；**只能在非主线程调**。
 namespace {
-// 旧入口的"源 = 环境变量、规格 = 默认(640 宽)"薄壳口径，集中一处
-inline QString legacySource() { return qEnvironmentVariable("DDCJ_AI_SOURCE"); }
+// ★ 审计修复 A3：旧入口的"源"统一取 Face 任务源（DDCJ_AI_JOBS 优先，缺省
+//   DDCJ_AI_SOURCE），规格仍为默认(640 宽) —— 集中一处，不再另读环境变量。
+inline QString legacySource() { return AiVision::sourceForJob(ai_cfg::AiJob::Face); }
 }   // namespace
 
 QImage AiVision::grabFrameWithTime(qint64* capturedAtMs)

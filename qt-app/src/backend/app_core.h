@@ -127,7 +127,7 @@ public:
     // 导出审计 CSV（后台独立连接）。成功回执在主线程登记文件台账。
     Q_INVOKABLE QString exportAudit(const QString& fromIso = QString(),
                                     const QString& toIso = QString());
-    bool auditExportAsync(const QString& fromIso, const QString& toIso);
+    Q_INVOKABLE bool auditExportAsync(const QString& fromIso, const QString& toIso);
     // 保留策略（时间 + 体积双闸）：由 6 小时定时器与自检钩子调用。
     // 不带 Q_INVOKABLE —— 界面没有手动触发入口，QML 够不着它。
     int maintainAudit();
@@ -193,7 +193,8 @@ private:
     //   反而让"超时复位"兜底失效。
     QFile*             m_wdFile = nullptr;
     QTimer*            m_wdTimer = nullptr;
-    qint64             m_cabPosWarnAtMs = 0;   // 上次位置矛盾提示（单调毫秒）
+    // ★ 审计修复 C5：按矛盾类型（柜位 code）分别节流，避免一种矛盾压住其它矛盾 5 分钟。
+    QHash<QString, qint64> m_cabPosWarnAtMs;
     // 进程"活了多久"。装置可能几个月不重启，运行时长是判断"是不是刚崩过重启了"
     // 的唯一依据 —— 自检页上看到 3 分钟，就说明它崩过。
     QDateTime          m_born;             // 墙钟，仅用于展示

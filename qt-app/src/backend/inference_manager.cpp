@@ -192,7 +192,10 @@ void InferenceManager::runFrame(bool wantCompare) {
     //   日志里"明明收到了完整的 125 字节应答帧"，主站却判超时、界面显示通信中断。
     //   2026-11-02 实测对照：裸串口读同一个配置区 12 ms 就回，HMI 里 1500 ms 都收不到。
     //   视频页开着（或预热流在跑）时取帧是内存操作，走下面的正常流程。
-    if (!AiVision::hasReusableFrame()) {
+    // ★ 审计修复 A3：人脸/安全帽这一路的源统一取 Face 任务源（DDCJ_AI_JOBS 优先），
+    //   门控与下面实际取帧必须用同一个源，不能再让门控读 DDCJ_AI_SOURCE。
+    const QString faceSrc = sourceForJob(ai_cfg::AiJob::Face);
+    if (!AiVision::hasReusableFrameFor(faceSrc)) {
         // 没有新帧时不能拼接两次相隔很远的阳性；状态也不得保持“已戴”。
         m_helmetNoStreak = 0;
         if (m_helmetState != helmet_state::State::Unknown) {
@@ -205,7 +208,7 @@ void InferenceManager::runFrame(bool wantCompare) {
             //   IPC 的真实约束是"会话数有限，不为 AI 单独再起一路 RTSP"；
             //   MIPI（/dev/video*）无会话限制，跳过只是"还没预热/没启用持续取帧"——
             //   真板上沿用 RTSP 的文案会把运维引向"去打开视频页"，而那条路根本无关。
-            const QString src = qEnvironmentVariable("DDCJ_AI_SOURCE").trimmed();
+            const QString src = faceSrc.trimmed();
             m_info = src.startsWith(QLatin1String("/dev/video"))
                 ? QStringLiteral("未检测（板载摄像头未预热/未启用持续取帧）")
                 : QStringLiteral("未检测（视频页未打开，不为此单独起一路 RTSP）");
@@ -233,9 +236,7 @@ void InferenceManager::runFrame(bool wantCompare) {
     // 而 VideoView 是 QObject，拿到后台线程去碰才是不安全的。
     // ★ G-071（2026-12-09）：主线程只走 quick 入口 —— 即便 hasReusableFrame() 判定后
     //   来源恰好变化，也不会在这里冷抓把事件循环按住。
-    // ★ 2026-12-14：源取"人脸任务"的源（缺省 = DDCJ_AI_SOURCE，与改造前一致），
-    //   这样人脸/安全帽走 MIPI、柜内任务走 IPC 时不会互相串源。
-    const QString faceSrc = sourceForJob(ai_cfg::AiJob::Face);
+    // ★ 审计修复 A3：sourceForJob(Face) 的解析结果（与门控同一来源）。
     const QImage frame = AiVision::grabFrameQuickForSource(faceSrc, ai_cfg::CaptureSpec());
     if (frame.isNull()) {
         m_faces = 0; m_best = 0.0;
@@ -444,7 +445,9 @@ void InferenceManager::start()
     // ★ 2026-12-10：安全帽要"时不时检测"，必须有一路常驻取帧 —— 否则 hasReusableFrame()
     //   恒假、5 秒定时器永远空转，弹层一关就彻底没数据。2 fps 够 5 秒一检（比 15 fps 省
     //   得多）；人脸弹层打开时按引用计数升到 15 fps（见 aivision.h startWarm/stopWarm）。
-    const QString src = qEnvironmentVariable("DDCJ_AI_SOURCE").trimmed();
+    // ★ 审计修复 A3：常驻预热的源也按 Face 任务源判定（DDCJ_AI_JOBS 配置的
+    //   face=/dev/video0 才生效）；仍只对板载摄像头常驻，IPC 不常驻。
+    const QString src = aiframe::canonicalAiSource(sourceForJob(ai_cfg::AiJob::Face));
     // ★ 只对板载摄像头常驻：IPC 源不常驻 —— 常驻等于长期多占一路解码 + 带宽/内存，
     //   视频页并发预览与录像时没有余量可用（2026-12-14 实测：相机允许多路并发，
     //   旧结论"这颗 IPC 只给两路"已否）。IPC 场景保持原行为：有帧才检测。
@@ -619,9 +622,13 @@ void CabinetTask::process(int channel, const QImage& frame, const QRectF& roi,
     QString confirm;
 
     if (img.isNull() && allowCold && !coldSource.isEmpty()) {
+        // ★ 审计修复 B5：冷抓不再把 ROI 填进 CaptureSpec（videocrop 先把图裁成 ROI），
+        //   否则下面 gridFromImage(img, roi) 会在 ROI 图上二次裁切，网格坐标空间
+        //   与基线（预览全幅图 + quick.roi）不一致。改为冷抓全幅，再和实时路径
+        //   一样只对全幅图按 roi 网格化一次。
+        Q_UNUSED(coldRoi);
         ai_cfg::CaptureSpec spec;
         spec.size = QSize(coldW, coldH);
-        spec.roi = coldRoi;
         img = AiVision::grabFrameForSource(coldSource, spec, true, nullptr);
         if (!img.isNull()) {
             cw = img.width();
