@@ -46,3 +46,7 @@ jobs:
         run: python docs/tools/scripts/check_changelog.py
         env:
           PYTHONUTF8: '1'
+      - name: 现行目录无失效陈述（被推翻的旧结论）
+        run: python docs/tools/scripts/check_stale_facts.py
+        env:
+          PYTHONUTF8: '1'
