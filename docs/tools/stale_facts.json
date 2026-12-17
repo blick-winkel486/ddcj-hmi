@@ -1,0 +1,59 @@
+{
+  "说明": "被推翻的旧结论特征串（现行值/权威来源）。命中即 CI 阻断。docs/history 冻结快照天然豁免；复述历史语境的行登记在 exempt_baseline（棘轮）。新增被推翻结论时：在此加一条 → 把正文按现行值改写 → 确需复述历史的行加 exempt_baseline。",
+  "patterns": [
+    {
+      "id": "S1",
+      "regex": "接不进.{0,3}IPC|IPC.{0,8}接不进|视频源接不进来|挂不进来",
+      "现行值": "双路 IPC 已于 12-14 真板实测通过（经 U7→T1→RTL8211FSI 接主板 P4 交换口）",
+      "权威": "docs/reference/板端环境与外设接入基线.md §14"
+    },
+    {
+      "id": "S2",
+      "regex": "只剩主板\\s*P4|根因在主板\\s*P4",
+      "现行值": "以太网已连通；12-14 钉 100M/Full 后两路 IPC 全程正常，千兆档根因属独立优化项",
+      "权威": "docs/reference/板端环境与外设接入基线.md §17"
+    },
+    {
+      "id": "S3",
+      "regex": "一颗\\s*IPC.{0,10}冒充",
+      "现行值": "10-30 开发板曾用一颗 IPC 主+子码流冒充双路；12-14 真板已用两颗 IPC 复验",
+      "权威": "docs/reference/板端环境与外设接入基线.md §14"
+    },
+    {
+      "id": "S4",
+      "regex": "真板无网口|真板没有网口|板载.{0,4}eth0.{0,6}无外接|eth0.{0,6}无外接（真板",
+      "现行值": "真板无 RJ45，但经 U7 接主板交换口，以太网已连通",
+      "权威": "docs/reference/板端环境与外设接入基线.md §17"
+    },
+    {
+      "id": "S5",
+      "regex": "开放 6 条.{0,30}P18|P01~P04 / P16 / P18|make dtbs（P18）.{0,10}(待|未)|剩.{0,10}RGMII 延时.{0,6}实测",
+      "现行值": "P18（make dtbs）11-12 编译、12-04 真板生效，已闭环；开放待办 5 条（P01~P04 / P16）",
+      "权威": "docs/decisions/结论台账.md §三"
+    },
+    {
+      "id": "S6",
+      "regex": "LCM-070-A0(?!.{0,40}(已否决|作废|勿用|历史|旧|原始评估|另一家|更正|否决|X11|勿当))",
+      "现行值": "LCM-070-A0（异显）已否决（台账 X11）；现行屏 = 美鑫视界 MX070WS115-A0",
+      "权威": "docs/decisions/结论台账.md X11 / 关键事实与口径.md §2"
+    },
+    {
+      "id": "S7",
+      "regex": "(82 项单测|单测 82 passed|82 passed / 0 failed)(?!.{0,30}(旧快照|早期|历史|取代|188))",
+      "现行值": "单测最后有效口径 188 passed（82/85/113/147 为旧快照）",
+      "权威": "docs/status/项目现状.md §3.2"
+    }
+  ],
+  "exempt_baseline": [
+    {"file": "docs/reference/板端环境与外设接入基线.md", "contains": "PC→板 SSH 免密可用"},
+    {"file": "docs/reference/板端环境与外设接入基线.md", "contains": "当时**只验证到 100M**"},
+    {"file": "docs/reference/需求确认文档.md", "contains": "10-30 **开发板拓扑**"},
+    {"file": "docs/explanation/拓扑说明.md", "contains": "我犯过这个错"},
+    {"file": "docs/reference/模块/M1b_以太网.md", "contains": "上板验证并入 **P18**"},
+    {"file": "docs/reference/模块/M1b_以太网.md", "contains": "并入 P18"},
+    {"file": "docs/how-to/镜像制作.md", "contains": "make dtbs` 卡死"},
+    {"file": "docs/reference/模块/M1b_以太网.md", "contains": "82"},
+    {"file": "docs/decisions/结论台账.md", "contains": "X01"},
+    {"file": "docs/decisions/被推翻结论对照.md", "contains": "LCM"}
+  ]
+}
