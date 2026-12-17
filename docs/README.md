@@ -44,6 +44,7 @@
 | 某条结论为何被否 / 双向链接 | [`decisions/被推翻结论对照.md`](decisions/%E8%A2%AB%E6%8E%A8%E7%BF%BB%E7%BB%93%E8%AE%BA%E5%AF%B9%E7%85%A7.md) |
 | 改原理图、位号、引脚、dts | [`reference/模块设计索引.md`](reference/%E6%A8%A1%E5%9D%97%E8%AE%BE%E8%AE%A1%E7%B4%A2%E5%BC%95.md) → [`decisions/结论台账.md`](decisions/%E7%BB%93%E8%AE%BA%E5%8F%B0%E8%B4%A6.md)（唯一决策源）→ [`reference/引脚分配与设备树对照.md`](reference/%E5%BC%95%E8%84%9A%E5%88%86%E9%85%8D%E4%B8%8E%E8%AE%BE%E5%A4%87%E6%A0%91%E5%AF%B9%E7%85%A7.md)（v2 现行） |
 | PCB / 结构 | [`how-to/PCB设计交接.md`](how-to/PCB%E8%AE%BE%E8%AE%A1%E4%BA%A4%E6%8E%A5.md)（唯一交接依据） |
+| 最高需求（老板原话 + 梳理） | [`reference/最高需求_原话与梳理.md`](reference/%E6%9C%80%E9%AB%98%E9%9C%80%E6%B1%82_%E5%8E%9F%E8%AF%9D%E4%B8%8E%E6%A2%B3%E7%90%86.md) —— **与需求确认文档冲突时以它为准** |
 | 需求争议 | [`reference/需求确认文档.md`](reference/%E9%9C%80%E6%B1%82%E7%A1%AE%E8%AE%A4%E6%96%87%E6%A1%A3.md)——**没写的就是不做** |
 | Qt 界面 / 后端 | [`guides/Qt应用索引.md`](guides/Qt%E5%BA%94%E7%94%A8%E7%B4%A2%E5%BC%95.md) |
 | 连板调试 / 两根 USB 线 / 交叉编译部署 | [`how-to/开发调试连接.md`](how-to/%E5%BC%80%E5%8F%91%E8%B0%83%E8%AF%95%E8%BF%9E%E6%8E%A5.md) |
@@ -67,6 +68,6 @@
 
 按目录浏览即可： [`reference/`](reference/) · [`how-to/`](how-to/) · [`guides/`](guides/) · [`explanation/`](explanation/) · [`status/`](status/) · [`decisions/`](decisions/) · [`history/`](history/) · [`tools/`](tools/)。
 
-> 共 **77 篇**（原 53 篇项目文档 + 16 篇审计文档 + 文档体系说明 + 4 篇经验/连板文档 + 关键事实与口径 + 被推翻结论对照 + 柜内异常识别路线图），全部纳入本结构；篇数以磁盘为准。
+> 共 **78 篇**（原 53 篇项目文档 + 16 篇审计文档 + 文档体系说明 + 4 篇经验/连板文档 + 关键事实与口径 + 被推翻结论对照 + 柜内异常识别路线图 + 最高需求原话与梳理），全部纳入本结构；篇数以磁盘为准。
 > **AGENTS.md 只留规则 + 指针**，事实正文在 `reference/关键事实与口径.md`，状态在 `status/项目现状.md`。
 > `explanation/经验/` 三篇是从两个 AI 工作记忆（`.workbuddy/memory/`）萃取的调试/环境工具链/认知纪律经验，是 docs 里原本缺失的隐性知识。
