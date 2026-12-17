@@ -533,8 +533,9 @@ ls /tmp/shots_rotate | wc -l
 
 ### 7.5 真板 eglfs 视频性能复验清单（G-107）
 
-**为什么必须复验**：现在"双路 15/20 fps"是在**开发板 + VNC + `QT_QUICK_BACKEND=software`**
-上量的。真板走 `eglfs`（Mali-G52），而 `VideoView` 是 `QQuickPaintedItem`：每帧先 CPU 光栅成
+**为什么必须复验**：早期"双路 15/20 fps"是在**开发板 + VNC + `QT_QUICK_BACKEND=software`**
+上量的。12-14 真板已用两颗 IPC 验通**并发会话与同显**（板端基线 §14，两路 1080p 同显约 3 Mbps、拔插即显），
+但那不等于 eglfs 下的渲染性能。真板走 `eglfs`（Mali-G52），而 `VideoView` 是 `QQuickPaintedItem`：每帧先 CPU 光栅成
 QImage、再整帧上传成纹理（1024×600×3B×15fps ≈ 27 MB/s），与 software 后端完全不是一条路径。
 **⚠ 本节所有阈值都是待验证口径，真板 eglfs 下尚未实测**（AGENTS.md 亦列为未验项）。
 
