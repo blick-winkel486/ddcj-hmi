@@ -13,7 +13,7 @@
 |---|---|---|---|
 | 1 | 数据源仍是开发板 IPC RTSP（`DDCJ_IPC1_URL` / `DDCJ_IPC2_URL`） | AI 取帧层 `aivision.cpp` 已支持 `/dev/video0`（MIPI 就是它），但**视频预览 / 录像链路只有 RTSP**，源码里搜不到 v4l2 | AI 可先把 `DDCJ_AI_SOURCE=/dev/video0`；视频页 / 录像要补 V4L2 支持或继续用 IPC |
 | 2 | 部署脚本写死开发板 IP `192.168.137.209` | `qt-app/交叉编译.sh` 的 `deploy` 分支 | 真板调试通道 = **Type-C ADB**（`adb push` 二进制 + `systemctl restart ddcj-hmi`，秒级生效）或串口；RNDIS（`192.168.42.1` / `169.254.x`）需手动 `systemctl start ddcj-usbgadget`，**镜像默认不启用**（与 adbd 抢 UDC 会让 ADB 掉线） |
-| 3 | 主板 Modbus 未接（台账 **P03**） | 应用侧超时是配置缺口，不是程序问题 | 等主板方回 Q1~Q11 应答语义后再接 |
+| 3 | 主板 Modbus 已读通、写与语义待回（台账 **P03**） | 12-08 真板 `rtu:/dev/ttyS1@115200` unit 1 已读主板寄存器正常应答；线圈回读位 / `0x0104` 合并态 / Q1~Q11 语义仍待主板方 | 已接；写回执与异常应答语义等 Q1~Q11 回复后再收口（见 `status/项目现状.md` §3.2） |
 
 > 真板系统 / 镜像 / 外设的实测结论在 [`../reference/板端环境与外设接入基线.md`](../reference/%E6%9D%BF%E7%AB%AF%E7%8E%AF%E5%A2%83%E4%B8%8E%E5%A4%96%E8%AE%BE%E6%8E%A5%E5%85%A5%E5%9F%BA%E7%BA%BF.md) 与 [`../history/真板/`](../history/%E7%9C%9F%E6%9D%BF/)，本文只管应用层。
 
