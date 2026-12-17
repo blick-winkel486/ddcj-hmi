@@ -23,8 +23,9 @@
 | `check_agent_docs.py` | 工具入口（CLAUDE/Cursor/Cline/Copilot）只做指针，禁止复述硬约束数值（10 条指纹） |
 | `check_doc_index.py` | `docs/README.md` 声称篇数与磁盘实际一致 |
 | `check_changelog.py` | 棘轮：现行目录禁新增「变更记录」章节（存量豁免 M2 CAM_MCLK 踩坑注）；删除线更正注只统计不阻断 |
+| `check_stale_facts.py` | 扫描现行四目录的「已失效结论」（规则源 `docs/tools/stale_facts.json`；命中和「复述历史的合法引用」无关即阻断，history/ 天然豁免） |
 
-本地一次跑四个：`python docs/tools/scripts/check_{links,agent_docs,doc_index,changelog}.py`（需 `PYTHONUTF8=1`）。
+本地一次跑五个：`python docs/tools/scripts/check_{links,agent_docs,doc_index,changelog,stale_facts}.py`（需 `PYTHONUTF8=1`）。
 
 ## 二、被脚本引用的数据（删了脚本就跑不了）
 
